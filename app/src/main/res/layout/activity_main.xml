@@ -2,9 +2,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF000000">
+    android:background="@color/qg_page">
 
-    <!-- Full screen CameraX preview -->
+    <!-- Full-screen CameraX preview -->
     <androidx.camera.view.PreviewView
         android:id="@+id/viewFinder"
         android:layout_width="match_parent"
@@ -13,176 +13,163 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="12dp">
 
-        <!-- ================= TOP CONTROL BAR ================= -->
+        <!-- ================= TOP CARD : DELAY TIMING ================= -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_top_panel"
-            android:orientation="vertical"
-            android:padding="10dp">
+            style="@style/QgCard">
+
+            <TextView
+                style="@style/QgSectionTitle"
+                android:text="@string/console_title" />
+
+            <TextView
+                style="@style/QgSectionSubtitle"
+                android:text="@string/console_subtitle" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingEnd="4dp">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/QgInputLabel"
-                        android:text="@string/label_delay_1" />
+                        style="@style/QgKeyLabel"
+                        android:text="@string/label_t1" />
 
                     <EditText
                         android:id="@+id/etDelay1"
-                        style="@style/QgInput"
-                        android:hint="4"
-                        android:text="4" />
+                        style="@style/QgDelayInput"
+                        android:hint="@string/label_t1"
+                        android:importantForAutofill="no"
+                        android:text="4"
+                        android:contentDescription="@string/label_t1" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/QgInputLabel"
-                        android:text="@string/label_delay_2" />
+                        style="@style/QgKeyLabel"
+                        android:text="@string/label_t2" />
 
                     <EditText
                         android:id="@+id/etDelay2"
-                        style="@style/QgInput"
-                        android:hint="6"
-                        android:text="6" />
+                        style="@style/QgDelayInput"
+                        android:hint="@string/label_t2"
+                        android:importantForAutofill="no"
+                        android:text="6"
+                        android:contentDescription="@string/label_t2" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingStart="4dp">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/QgInputLabel"
-                        android:text="@string/label_delay_3" />
+                        style="@style/QgKeyLabel"
+                        android:text="@string/label_t3" />
 
                     <EditText
                         android:id="@+id/etDelay3"
-                        style="@style/QgInput"
-                        android:hint="9"
-                        android:text="9" />
+                        style="@style/QgDelayInput"
+                        android:hint="@string/label_t3"
+                        android:importantForAutofill="no"
+                        android:text="9"
+                        android:contentDescription="@string/label_t3" />
                 </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvDelayHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Shot1 wait → Shot1→Shot2 wait → Shot2→Shot3 wait"
-                android:textColor="#99FFFFFF"
-                android:textSize="10sp" />
-
-            <Button
-                android:id="@+id/btnStart"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="#FF1565C0"
-                android:text="@string/start_inspection"
-                android:textColor="#FFFFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_status"
-                android:padding="10dp"
-                android:text="@string/status_idle"
-                android:textColor="#FFFFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Spacer keeps the preview visible in the middle -->
+        <!-- Center spacer keeps the camera preview clean -->
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
 
-        <!-- ================= BOTTOM RESULTS PANEL ================= -->
-        <LinearLayout
+        <!-- Live status chip -->
+        <TextView
+            android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_bottom_panel"
-            android:orientation="vertical"
-            android:padding="10dp">
+            android:background="@drawable/bg_status"
+            android:gravity="center"
+            android:paddingLeft="12dp"
+            android:paddingTop="10dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="10dp"
+            android:text="@string/status_idle"
+            android:textColor="@color/qg_text"
+            android:textSize="13sp" />
 
-            <LinearLayout
-                android:id="@+id/cardResult"
+        <!-- ================= BOTTOM CARD : ACTION + REPORT ================= -->
+        <LinearLayout
+            style="@style/QgCard"
+            android:layout_marginTop="12dp">
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnStart"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_result_neutral"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:id="@+id/tvResultTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="نتيجة الفحص / INSPECTION RESULT"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvResultReasons"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="—"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvBreakdownTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Per-angle breakdown (تحليل الزوايا الثلاث)"
+                android:background="@drawable/bg_button"
+                android:backgroundTint="@null"
+                android:minHeight="0dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
+                android:stateListAnimator="@null"
+                android:text="@string/start_inspection"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <ScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:maxHeight="180dp">
+            <TextView
+                style="@style/QgSectionTitle"
+                android:layout_marginTop="16dp"
+                android:text="@string/report_title" />
 
-                <TextView
-                    android:id="@+id/tvBreakdown"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:text="Shot #1: —\nShot #2: —\nShot #3: —"
-                    android:textColor="#FFE0E0E0"
-                    android:textSize="12sp" />
-            </ScrollView>
+            <TextView
+                style="@style/QgSectionSubtitle"
+                android:text="@string/report_title_ar" />
+
+            <!-- Final status badge -->
+            <TextView
+                android:id="@+id/tvBadge"
+                style="@style/QgBadge"
+                android:text="@string/badge_ready" />
+
+            <TextView
+                style="@style/QgFieldLabel"
+                android:text="@string/label_defects" />
+
+            <TextView
+                android:id="@+id/tvDefects"
+                style="@style/QgFieldValue"
+                android:text="@string/placeholder" />
+
+            <TextView
+                style="@style/QgFieldLabel"
+                android:text="@string/label_expiry" />
+
+            <TextView
+                android:id="@+id/tvExpiry"
+                style="@style/QgFieldValue"
+                android:text="@string/placeholder" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

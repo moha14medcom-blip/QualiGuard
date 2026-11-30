@@ -14,7 +14,6 @@ import android.view.Surface
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -33,21 +32,11 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
 
-/** Per-angle result shown in the breakdown list. */
-data class AngleReport(
-    val index: Int,
-    val topLabel: String?,
-    val confidence: Float,
-    val date: LocalDate?,
-    val rawText: String
-)
-
-/** Final combined verdict. */
+/** Final, unified inspection verdict shown in the report card. */
 data class InspectionReport(
     val pass: Boolean,
-    val reasons: List<String>,
-    val angles: List<AngleReport>,
-    val dateNote: String
+    val defects: List<String>,
+    val dateStatus: String
 )
 
 class MainActivity : AppCompatActivity() {
@@ -67,10 +56,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etDelay3: EditText
     private lateinit var btnStart: Button
     private lateinit var tvStatus: TextView
-    private lateinit var cardResult: LinearLayout
-    private lateinit var tvResultTitle: TextView
-    private lateinit var tvResultReasons: TextView
-    private lateinit var tvBreakdown: TextView
+    private lateinit var tvBadge: TextView
+    private lateinit var tvDefects: TextView
+    private lateinit var tvExpiry: TextView
 
     // ---- Camera -----------------------------------------------------------
     private var imageCapture: ImageCapture? = null
@@ -112,10 +100,9 @@ class MainActivity : AppCompatActivity() {
         etDelay3 = findViewById(R.id.etDelay3)
         btnStart = findViewById(R.id.btnStart)
         tvStatus = findViewById(R.id.tvStatus)
-        cardResult = findViewById(R.id.cardResult)
-        tvResultTitle = findViewById(R.id.tvResultTitle)
-        tvResultReasons = findViewById(R.id.tvResultReasons)
-        tvBreakdown = findViewById(R.id.tvBreakdown)
+        tvBadge = findViewById(R.id.tvBadge)
+        tvDefects = findViewById(R.id.tvDefects)
+        tvExpiry = findViewById(R.id.tvExpiry)
     }
 
     // ------------------------------------------------------------ permissions
@@ -143,7 +130,7 @@ class MainActivity : AppCompatActivity() {
                 startCamera()
             } else {
                 toast("Camera permission is required to inspect products")
-                setStatus("REJECT — camera permission denied (تم رفض إذن الكاميرا)")
+                setStatus(getString(R.string.status_reject))
             }
         }
     }
@@ -359,30 +346,15 @@ class MainActivity : AppCompatActivity() {
 
         try {
             val yoloResults = ArrayList<YoloResult>(SHOTS)
-            val angles = ArrayList<AngleReport>(SHOTS)
             val allDates = ArrayList<LocalDate>()
 
             for (i in 0 until SHOTS) {
                 val frame = frames[i]
-                val result = detector.detect(frame)
-                yoloResults.add(result)
-
-                val text = verifier.recognize(frame)
-                val dates = verifier.findDates(text)
-                allDates.addAll(dates)
-
-                angles.add(
-                    AngleReport(
-                        index = i + 1,
-                        topLabel = result.top?.label,
-                        confidence = result.top?.confidence ?: 0f,
-                        date = latest(dates),
-                        rawText = text
-                    )
-                )
+                yoloResults.add(detector.detect(frame))
+                allDates.addAll(verifier.scan(frame))
             }
 
-            val report = buildReport(yoloResults, angles, allDates)
+            val report = buildReport(yoloResults, allDates)
             mainHandler.post { renderReport(report) }
         } catch (t: Throwable) {
             Log.e(TAG, "Analysis failed", t)
@@ -392,44 +364,44 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildReport(
         yoloResults: List<YoloResult>,
-        angles: List<AngleReport>,
         allDates: List<LocalDate>
     ): InspectionReport {
-        val reasons = ArrayList<String>()
-
         // ---- 3-angle structural voting ------------------------------------
+        val defects = ArrayList<String>()
         val hasHole = yoloResults.any { it.has("hole") }
         val hasDeformed = yoloResults.any { it.has("deformed") }
         val noStrawEveryShot = yoloResults.all { it.has("no_straw") }
         val goodSeenAnyShot = yoloResults.any { it.has("good") }
 
-        if (hasHole) reasons.add("Structure REJECT — Defect: hole (عيب: ثقب)")
-        if (hasDeformed) reasons.add("Structure REJECT — Defect: deformed (عيب: تشوه)")
-        if (reasons.isEmpty() && (noStrawEveryShot || !goodSeenAnyShot)) {
-            reasons.add("Structure REJECT — Defect: no_straw (عيب: بدون شفاطة)")
+        if (hasHole) defects.add(getString(R.string.defect_hole))
+        if (hasDeformed) defects.add(getString(R.string.defect_deformed))
+        if (defects.isEmpty() && (noStrawEveryShot || !goodSeenAnyShot)) {
+            defects.add(getString(R.string.defect_no_straw))
         }
 
         // ---- expiry date validation ---------------------------------------
-        val dateNote: String
+        var dateOk = true
+        val dateStatus: String
         if (allDates.isEmpty()) {
-            dateNote = "Date REJECT — Unreadable / Missing Date (تاريخ غير مقروء أو مفقود)"
-            reasons.add(dateNote)
+            dateOk = false
+            dateStatus = getString(R.string.date_unreadable)
         } else {
             val expiry = latest(allDates)!!
             val today = LocalDate.now()
-            dateNote = if (expiry.isBefore(today)) {
-                "Date REJECT — Expired Date: ${expiry.format(DISPLAY_DATE)} (تاريخ منتهي الصلاحية)"
+            if (expiry.isBefore(today)) {
+                dateOk = false
+                dateStatus = getString(R.string.date_prefix_expired) +
+                    " — " + expiry.format(DISPLAY_DATE)
             } else {
-                "Date PASS — Valid Date: ${expiry.format(DISPLAY_DATE)} (تاريخ صالح)"
+                dateStatus = getString(R.string.date_prefix_valid) +
+                    " — " + expiry.format(DISPLAY_DATE)
             }
-            if (expiry.isBefore(today)) reasons.add(dateNote)
         }
 
         return InspectionReport(
-            pass = reasons.isEmpty(),
-            reasons = reasons,
-            angles = angles,
-            dateNote = dateNote
+            pass = defects.isEmpty() && dateOk,
+            defects = defects,
+            dateStatus = dateStatus
         )
     }
 
@@ -448,64 +420,43 @@ class MainActivity : AppCompatActivity() {
         running = false
         btnStart.isEnabled = true
 
-        cardResult.setBackgroundResource(
-            if (report.pass) R.drawable.bg_result_pass else R.drawable.bg_result_reject
-        )
-        tvResultTitle.text = if (report.pass) "PASS (سليمة)" else "REJECT (تالفة)"
-
-        val summary = StringBuilder()
         if (report.pass) {
-            summary.append("No structural defects detected (لا توجد عيوب في البنية)\n")
-            summary.append(report.dateNote)
+            tvBadge.setBackgroundResource(R.drawable.bg_badge_pass)
+            tvBadge.text = getString(R.string.verdict_pass)
         } else {
-            report.reasons.forEachIndexed { i, reason ->
-                summary.append("• ").append(reason)
-                if (i != report.reasons.lastIndex) summary.append('\n')
-            }
+            tvBadge.setBackgroundResource(R.drawable.bg_badge_reject)
+            tvBadge.text = getString(R.string.verdict_reject)
         }
-        tvResultReasons.text = summary.toString()
+
+        tvDefects.text = if (report.defects.isEmpty()) {
+            getString(R.string.defect_none)
+        } else {
+            report.defects.joinToString("\n") { "• $it" }
+        }
+
+        tvExpiry.text = report.dateStatus
 
         setStatus(
-            if (report.pass) "PASS (سليمة) — product accepted (المنتج مطابق)"
-            else "REJECT (تالفة) — see the reasons below (راجع الأسباب أدناه)"
+            if (report.pass) getString(R.string.status_pass)
+            else getString(R.string.status_reject)
         )
-
-        val breakdown = StringBuilder()
-        for (angle in report.angles) {
-            val label = angle.topLabel ?: "none"
-            val confidence = if (angle.topLabel != null) {
-                String.format("%.1f%%", angle.confidence * 100f)
-            } else {
-                "0.0%"
-            }
-            breakdown.append("Shot #").append(angle.index).append(": ").append(label)
-                .append(" ").append(confidence)
-                .append("  |  Expiry: ")
-                .append(angle.date?.format(DISPLAY_DATE) ?: "—")
-                .append('\n')
-
-            val raw = angle.rawText.replace('\n', ' ').trim()
-            breakdown.append("   OCR: ")
-                .append(if (raw.isEmpty()) "(no text)" else raw.take(90))
-                .append('\n')
-        }
-        tvBreakdown.text = breakdown.toString().trimEnd()
     }
 
     private fun resetResultCard() {
-        cardResult.setBackgroundResource(R.drawable.bg_result_neutral)
-        tvResultTitle.text = "INSPECTION RESULT (نتيجة الفحص)"
-        tvResultReasons.text = "—"
-        tvBreakdown.text = "Shot #1: —\nShot #2: —\nShot #3: —"
+        tvBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
+        tvBadge.text = getString(R.string.badge_ready)
+        tvDefects.text = getString(R.string.placeholder)
+        tvExpiry.text = getString(R.string.placeholder)
     }
 
     private fun finishWithFailure(reason: String) {
         running = false
         btnStart.isEnabled = true
-        cardResult.setBackgroundResource(R.drawable.bg_result_reject)
-        tvResultTitle.text = "REJECT (تالفة)"
-        tvResultReasons.text = "• $reason"
-        setStatus("REJECT (تالفة) — $reason")
+        tvBadge.setBackgroundResource(R.drawable.bg_badge_reject)
+        tvBadge.text = getString(R.string.verdict_reject)
+        tvDefects.text = "• $reason"
+        tvExpiry.text = getString(R.string.placeholder)
+        setStatus(getString(R.string.status_reject))
     }
 
     private fun setStatus(message: String) {
