@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QualiGuard</string>
+    <string name="start_inspection">Start Inspection (3 Shots)</string>
+    <string name="label_delay_1">Delay 1 (sec)</string>
+    <string name="label_delay_2">Delay 2 (sec)</string>
+    <string name="label_delay_3">Delay 3 (sec)</string>
+    <string name="status_idle">Ready — press Start Inspection (جاهز للفحص)</string>
+</resources>

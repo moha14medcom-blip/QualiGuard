@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="qg_primary">#FF1565C0</color>
+    <color name="qg_primary_dark">#FF0D47A1</color>
+    <color name="qg_pass">#FF1B5E20</color>
+    <color name="qg_reject">#FFB71C1C</color>
+    <color name="qg_panel">#CC000000</color>
+</resources>
