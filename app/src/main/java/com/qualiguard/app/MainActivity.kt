@@ -35,7 +35,7 @@ import kotlin.math.max
 /** Final, unified inspection verdict shown in the report card. */
 data class InspectionReport(
     val pass: Boolean,
-    val defects: List<String>,
+    val classification: String,
     val dateStatus: String
 )
 
@@ -57,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStart: Button
     private lateinit var tvStatus: TextView
     private lateinit var tvBadge: TextView
-    private lateinit var tvDefects: TextView
+    private lateinit var tvClassification: TextView
     private lateinit var tvExpiry: TextView
 
     // ---- Camera -----------------------------------------------------------
@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
         btnStart = findViewById(R.id.btnStart)
         tvStatus = findViewById(R.id.tvStatus)
         tvBadge = findViewById(R.id.tvBadge)
-        tvDefects = findViewById(R.id.tvDefects)
+        tvClassification = findViewById(R.id.tvClassification)
         tvExpiry = findViewById(R.id.tvExpiry)
     }
 
@@ -367,17 +367,18 @@ class MainActivity : AppCompatActivity() {
         allDates: List<LocalDate>
     ): InspectionReport {
         // ---- 3-angle structural voting ------------------------------------
-        val defects = ArrayList<String>()
         val hasHole = yoloResults.any { it.has("hole") }
         val hasDeformed = yoloResults.any { it.has("deformed") }
         val noStrawEveryShot = yoloResults.all { it.has("no_straw") }
         val goodSeenAnyShot = yoloResults.any { it.has("good") }
 
-        if (hasHole) defects.add(getString(R.string.defect_hole))
-        if (hasDeformed) defects.add(getString(R.string.defect_deformed))
-        if (defects.isEmpty() && (noStrawEveryShot || !goodSeenAnyShot)) {
-            defects.add(getString(R.string.defect_no_straw))
-        }
+        // Combine every defect class that voted REJECT with " + "; otherwise good.
+        val labels = LinkedHashSet<String>()
+        if (hasDeformed) labels.add("deformed")
+        if (hasHole) labels.add("hole")
+        if (labels.isEmpty() && (noStrawEveryShot || !goodSeenAnyShot)) labels.add("no_straw")
+        if (labels.isEmpty()) labels.add("good")
+        val classification = labels.joinToString(" + ")
 
         // ---- expiry date validation ---------------------------------------
         var dateOk = true
@@ -399,8 +400,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         return InspectionReport(
-            pass = defects.isEmpty() && dateOk,
-            defects = defects,
+            pass = classification == "good" && dateOk,
+            classification = classification,
             dateStatus = dateStatus
         )
     }
@@ -428,12 +429,7 @@ class MainActivity : AppCompatActivity() {
             tvBadge.text = getString(R.string.verdict_reject)
         }
 
-        tvDefects.text = if (report.defects.isEmpty()) {
-            getString(R.string.defect_none)
-        } else {
-            report.defects.joinToString("\n") { "• $it" }
-        }
-
+        tvClassification.text = report.classification
         tvExpiry.text = report.dateStatus
 
         setStatus(
@@ -445,7 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun resetResultCard() {
         tvBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
         tvBadge.text = getString(R.string.badge_ready)
-        tvDefects.text = getString(R.string.placeholder)
+        tvClassification.text = getString(R.string.placeholder)
         tvExpiry.text = getString(R.string.placeholder)
     }
 
@@ -454,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         btnStart.isEnabled = true
         tvBadge.setBackgroundResource(R.drawable.bg_badge_reject)
         tvBadge.text = getString(R.string.verdict_reject)
-        tvDefects.text = "• $reason"
+        tvClassification.text = reason
         tvExpiry.text = getString(R.string.placeholder)
         setStatus(getString(R.string.status_reject))
     }

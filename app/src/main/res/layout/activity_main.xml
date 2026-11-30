@@ -155,10 +155,10 @@
 
             <TextView
                 style="@style/QgFieldLabel"
-                android:text="@string/label_defects" />
+                android:text="@string/label_classification" />
 
             <TextView
-                android:id="@+id/tvDefects"
+                android:id="@+id/tvClassification"
                 style="@style/QgFieldValue"
                 android:text="@string/placeholder" />
 

@@ -15,17 +15,12 @@
 
     <string name="report_title">FINAL INSPECTION REPORT</string>
     <string name="report_title_ar">التقرير النهائي للفحص</string>
-    <string name="label_defects">DEFECTS FOUND</string>
+    <string name="label_classification">CLASSIFICATION</string>
     <string name="label_expiry">EXPIRY DATE STATUS</string>
 
     <string name="badge_ready">READY / جاهز</string>
     <string name="verdict_pass">PASS / سليمة</string>
     <string name="verdict_reject">REJECT / تالفة</string>
-
-    <string name="defect_none">None - Structure intact</string>
-    <string name="defect_hole">Hole detected</string>
-    <string name="defect_deformed">Deformed structure</string>
-    <string name="defect_no_straw">Missing straw</string>
 
     <string name="date_unreadable">Unreadable / Missing Date</string>
     <string name="date_prefix_valid">Valid</string>

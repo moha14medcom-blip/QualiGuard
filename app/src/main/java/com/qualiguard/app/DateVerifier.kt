@@ -75,34 +75,35 @@ class DateVerifier {
     /**
      * Multi-pass expiry scan. Returns every date found (deduplicated, in order),
      * or an empty list when nothing could be read.
+     *
+     * Runs ML Kit OCR on the raw frame plus contrast-boosted 0°, 90° and 270°
+     * variants so sideways / faint dot-matrix expiry prints are caught.
      */
     fun scan(bitmap: Bitmap): List<LocalDate> {
         val found = LinkedHashSet<LocalDate>()
 
-        // Pass 1 — full frame, then contrast-enhanced version of the same frame.
+        // 0° — raw full frame.
         found.addAll(findDates(recognize(bitmap)))
 
+        // 0° contrast-boosted, plus its center crop (small printed dates).
         val enhanced = enhance(bitmap)
+        val temps = ArrayList<Bitmap>(3)
         try {
             found.addAll(findDates(recognize(enhanced)))
 
             val cropped = centerCrop(enhanced, CROP_FRACTION)
-            try {
-                found.addAll(findDates(recognize(cropped)))
+            temps.add(cropped)
+            found.addAll(findDates(recognize(cropped)))
 
-                if (found.isEmpty()) {
-                    // Pass 2 — sideways prints: try 90° and 270° rotations.
-                    for (angle in intArrayOf(90, 270)) {
-                        found.addAll(findDates(recognize(rotate(enhanced, angle))))
-                        found.addAll(findDates(recognize(rotate(cropped, angle))))
-                        if (found.isNotEmpty()) break
-                    }
-                }
-            } finally {
-                recycle(cropped)
+            // 90° / 270° — sideways prints, contrast boosted.
+            for (angle in intArrayOf(90, 270)) {
+                val rotated = rotate(enhanced, angle)
+                temps.add(rotated)
+                found.addAll(findDates(recognize(rotated)))
             }
         } finally {
             recycle(enhanced)
+            temps.forEach { recycle(it) }
         }
 
         return found.toList()

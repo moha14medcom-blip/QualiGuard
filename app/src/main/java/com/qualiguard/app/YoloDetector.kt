@@ -45,16 +45,20 @@ data class YoloResult(val detections: List<Detection>) {
  *
  * The tensor layout is inspected at runtime, so the code is immune to shape
  * mismatches:
- *  - input  : [1, 3, H, W] (NCHW) or [1, H, W, 3] (NHWC)
- *  - output : [1, 4+nc, anchors] (raw YOLOv8 head, NMS applied here)
+ *  - input  : [1, 3, 640, 640] (NCHW, planar RGB float32 normalized 0..1 as
+ *             exported by Ultralytics `format=litert`) or [1, H, W, 3] (NHWC)
+ *  - output : [1, 8, 8400] (raw YOLOv8 head: rows 0..3 = cx, cy, w, h and
+ *             rows 4..7 = class scores), NMS applied here
  *             or [1, N, 6] (end-to-end export that already contains NMS)
+ *
+ * Preprocessing uses Letterbox padding (aspect ratio preserved, gray 114 pad).
  */
 class YoloDetector(context: Context) {
 
     companion object {
         private const val TAG = "QualiGuard/Yolo"
         const val MODEL_FILE = "best_w8a32.tflite"
-        const val CONF_THRESHOLD = 0.45f
+        const val CONF_THRESHOLD = 0.50f
         const val IOU_THRESHOLD = 0.45f
         const val MAX_DETECTIONS = 100
 
