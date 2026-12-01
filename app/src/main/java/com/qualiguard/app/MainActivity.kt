@@ -342,6 +342,7 @@ class MainActivity : AppCompatActivity() {
             var goodSeen = false
             var holeSeen = false
             var deformedSeen = false
+            var noStrawImages = 0
             var totalPredictions = 0
             val debugParts = mutableListOf<String>()
 
@@ -375,13 +376,22 @@ class MainActivity : AppCompatActivity() {
                     isFakeBoldText = true
                 }
 
+                var noStrawThisImage = false
                 for (p in predictions) {
-                    val isGood = p.label.equals("good", ignoreCase = true)
+                    val label = p.label.lowercase(Locale.US)
+                    val isGood = label == "good"
+                    val isNoStraw = label == "no_straw"
                     if (isGood) goodSeen = true
-                    if (p.label.equals("hole", ignoreCase = true)) holeSeen = true
-                    if (p.label.equals("deformed", ignoreCase = true)) deformedSeen = true
+                    if (label == "hole") holeSeen = true
+                    if (label == "deformed") deformedSeen = true
+                    if (isNoStraw) noStrawThisImage = true
 
-                    val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
+                    // Green = good, Red = hard defects (hole/deformed), Amber = no_straw.
+                    val color = when {
+                        isGood -> Color.rgb(0, 200, 0)
+                        isNoStraw -> Color.rgb(255, 179, 0)
+                        else -> Color.rgb(230, 30, 30)
+                    }
                     boxPaint.color = color
                     textPaint.color = color
 
@@ -397,6 +407,7 @@ class MainActivity : AppCompatActivity() {
                         textPaint
                     )
                 }
+                if (noStrawThisImage) noStrawImages++
                 annotatedList.add(mutable)
 
                 if (upload !== frame) upload.recycle()
@@ -417,10 +428,12 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
 
+            // Any hole/deformed box drawn (>= 0.45) => REJECT, synced with the red boxes.
             val defects = LinkedHashSet<String>()
             if (holeSeen) defects.add("hole")
             if (deformedSeen) defects.add("deformed")
-            if (!goodSeen) defects.add("no_straw")
+            // no_straw ONLY when no good anywhere AND no_straw seen in >= 2 images.
+            if (!goodSeen && noStrawImages >= 2) defects.add("no_straw")
 
             val isPass = defects.isEmpty()
             if (isPass) {
