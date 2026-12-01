@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity() {
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1280
         const val JPEG_QUALITY = 95
+        const val GEMINI_MAX_DIM = 768
+        const val GEMINI_JPEG_QUALITY = 80
         const val MIN_CONFIDENCE = 0.25f
         const val ROBO_CONF = 0.65f
     }
@@ -358,14 +360,18 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
 
-            // One high-res upright frame per angle (longest side 1280px, JPEG 95).
+            // One high-res upright frame per angle (longest side 1280px) for Roboflow
+            // + the annotated thumbnails, plus a lighter 768px payload for Gemini.
             val frames = mutableListOf<Bitmap>()
-            val jpegList = mutableListOf<ByteArray>()
+            val geminiList = mutableListOf<ByteArray>()
             for (frame in capturedFrames) {
                 val scaled = resizeForUpload(frame)
                 frames.add(scaled)
-                jpegList.add(scaled.toJpegBytes())
                 if (scaled !== frame) frame.recycle()
+
+                val small = resizeForUpload(scaled, GEMINI_MAX_DIM)
+                geminiList.add(small.toJpegBytes(GEMINI_JPEG_QUALITY))
+                if (small !== scaled) small.recycle()
             }
             capturedFrames.clear()
 
@@ -393,7 +399,7 @@ class MainActivity : AppCompatActivity() {
                         geminiError.set("Missing Gemini API key")
                         null
                     } else {
-                        GeminiClient.inspect(jpegList, geminiApiKey)
+                        GeminiClient.inspect(geminiList, geminiApiKey)
                     }
                 } catch (t: Throwable) {
                     geminiFailed.set(true)
@@ -555,19 +561,19 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ images
 
-    private fun resizeForUpload(src: Bitmap): Bitmap {
-        // Preserve the exact camera aspect ratio: scale the longest side to UPLOAD_MAX_DIM.
+    private fun resizeForUpload(src: Bitmap, maxDim: Int = UPLOAD_MAX_DIM): Bitmap {
+        // Preserve the exact camera aspect ratio: scale the longest side to maxDim.
         val maxSide = maxOf(src.width, src.height)
-        if (maxSide <= UPLOAD_MAX_DIM) return src
-        val scale = UPLOAD_MAX_DIM.toFloat() / maxSide
+        if (maxSide <= maxDim) return src
+        val scale = maxDim.toFloat() / maxSide
         val w = (src.width * scale).toInt().coerceAtLeast(1)
         val h = (src.height * scale).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(src, w, h, true)
     }
 
-    private fun Bitmap.toJpegBytes(): ByteArray {
+    private fun Bitmap.toJpegBytes(quality: Int = JPEG_QUALITY): ByteArray {
         val out = ByteArrayOutputStream()
-        compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        compress(Bitmap.CompressFormat.JPEG, quality, out)
         return out.toByteArray()
     }
 

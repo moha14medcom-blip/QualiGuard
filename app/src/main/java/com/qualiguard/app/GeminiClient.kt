@@ -24,7 +24,7 @@ object GeminiClient {
     private const val ENDPOINT =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
 
-    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 45_000
 
     private const val PROMPT =
