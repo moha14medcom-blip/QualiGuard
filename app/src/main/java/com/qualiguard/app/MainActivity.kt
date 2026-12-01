@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults.first() == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         }
     }
@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun imageProxyToUprightBitmap(image: ImageProxy): Bitmap? {
-        val buffer = image.planes.buffer
+        val buffer = image.planes.first().buffer
         val bytes = ByteArray(buffer.remaining())
         buffer.get(bytes)
         val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
@@ -235,9 +235,9 @@ class MainActivity : AppCompatActivity() {
                 tvCountdown.visibility = View.GONE
                 reportCard.visibility = View.VISIBLE
 
-                if (annotatedList.size > 0) img0.setImageBitmap(annotatedList)
-if (annotatedList.size > 1) img1.setImageBitmap(annotatedList)
-if (annotatedList.size > 2) img2.setImageBitmap(annotatedList)
+                if (annotatedList.size > 0) img0.setImageBitmap(annotatedList.get(0))
+if (annotatedList.size > 1) img1.setImageBitmap(annotatedList.get(1))
+if (annotatedList.size > 2) img2.setImageBitmap(annotatedList.get(2))
 if (isPass) {
 tvFinalVerdict.text = "النتيجة النهائية: سليمة (PASS)"
 tvFinalVerdict.setBackgroundColor(Color.parseColor("#1B5E20"))
@@ -251,3 +251,4 @@ tvStructureResult.text = "التصنيف: ${confirmedDefects.joinToString(" + ")
 }
 }
 }
+
