@@ -38,6 +38,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var img0: ImageView
     private lateinit var img1: ImageView
     private lateinit var img2: ImageView
+    private lateinit var tvDebug: TextView
 
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
@@ -76,8 +78,9 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
-        const val UPLOAD_MAX_DIM = 800
-        const val JPEG_QUALITY = 85
+        const val UPLOAD_SIZE = 640
+        const val JPEG_QUALITY = 90
+        const val MIN_CONFIDENCE = 0.45f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         img0 = findViewById(R.id.img0)
         img1 = findViewById(R.id.img1)
         img2 = findViewById(R.id.img2)
+        tvDebug = findViewById(R.id.tvDebug)
 
         restoreDelays()
         updateSessionCounter()
@@ -339,15 +343,26 @@ class MainActivity : AppCompatActivity() {
             var holeSeen = false
             var deformedSeen = false
             var totalPredictions = 0
+            val debugParts = mutableListOf<String>()
 
-            for (frame in capturedFrames) {
+            for ((index, frame) in capturedFrames.withIndex()) {
                 val upload = resizeForUpload(frame)
-                val predictions = try {
+                val raw = try {
                     RoboflowClient.detect(upload.toJpegBytes())
                 } catch (t: Throwable) {
                     emptyList()
                 }
+                // Keep ONLY predictions at or above the acceptance confidence.
+                val predictions = raw.filter { it.confidence >= MIN_CONFIDENCE }
                 totalPredictions += predictions.size
+
+                // Raw debug line: exact classes & confidences returned by the API.
+                val rawText = if (raw.isEmpty()) {
+                    "none"
+                } else {
+                    raw.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
+                }
+                debugParts.add("A${index + 1}: $rawText")
 
                 val mutable = upload.copy(Bitmap.Config.ARGB_8888, true)
                 val canvas = Canvas(mutable)
@@ -389,12 +404,15 @@ class MainActivity : AppCompatActivity() {
             }
             capturedFrames.clear()
 
+            val debugLine = debugParts.joinToString(" | ")
+
             if (totalPredictions == 0) {
                 finishOnUi(
                     "CARTON NOT DETECTED",
                     "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
                     R.drawable.bg_badge_carton,
-                    annotatedList
+                    annotatedList,
+                    debugLine
                 )
                 return@execute
             }
@@ -406,7 +424,7 @@ class MainActivity : AppCompatActivity() {
 
             val isPass = defects.isEmpty()
             if (isPass) {
-                finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList)
+                finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList, debugLine)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
                     updateSessionCounter()
@@ -418,7 +436,8 @@ class MainActivity : AppCompatActivity() {
                     "REJECT",
                     "Classification: ${defects.joinToString(" + ")}",
                     R.drawable.bg_badge_reject,
-                    annotatedList
+                    annotatedList,
+                    debugLine
                 )
                 runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
@@ -430,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>) {
+    private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>, debug: String = "") {
         runOnUiThread {
             isRunning = false
             btnStart.isEnabled = true
@@ -444,18 +463,14 @@ class MainActivity : AppCompatActivity() {
             tvFinalVerdict.text = banner
             tvFinalVerdict.setBackgroundResource(backgroundRes)
             tvStructureResult.text = details
+            tvDebug.text = debug
         }
     }
 
     // ------------------------------------------------------------------ images
 
     private fun resizeForUpload(src: Bitmap): Bitmap {
-        val maxSide = maxOf(src.width, src.height)
-        if (maxSide <= UPLOAD_MAX_DIM) return src
-        val scale = UPLOAD_MAX_DIM.toFloat() / maxSide
-        val w = (src.width * scale).toInt().coerceAtLeast(1)
-        val h = (src.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, w, h, true)
+        return Bitmap.createScaledBitmap(src, UPLOAD_SIZE, UPLOAD_SIZE, true)
     }
 
     private fun Bitmap.toJpegBytes(): ByteArray {
