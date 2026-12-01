@@ -37,6 +37,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -59,9 +60,6 @@ class MainActivity : AppCompatActivity() {
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
 
-    // Nullable + defensively initialised so a model problem never crashes startup.
-    private var yoloDetector: YoloDetector? = null
-
     private val executor = Executors.newSingleThreadExecutor()
     private val capturedFrames = mutableListOf<Bitmap>()
     private var isRunning = false
@@ -78,6 +76,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
+        const val UPLOAD_MAX_DIM = 800
+        const val JPEG_QUALITY = 85
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,17 +109,6 @@ class MainActivity : AppCompatActivity() {
             tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
         } catch (_: Throwable) {
             tone = null
-        }
-
-        // Hardened model init: any failure is shown on screen instead of crashing.
-        try {
-            yoloDetector = YoloDetector(applicationContext)
-        } catch (t: Throwable) {
-            yoloDetector = null
-            btnStart.isEnabled = false
-            tvCountdown.visibility = View.VISIBLE
-            tvCountdown.setTextColor(Color.RED)
-            tvCountdown.text = "خطأ في الموديل: ${t.message}"
         }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -163,7 +152,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSessionCounter() {
         val passed = prefs.getInt(KEY_PASS, 0)
         val rejected = prefs.getInt(KEY_REJECT, 0)
-        tvSession.text = "سليمة: $passed  |  تالفة: $rejected"
+        tvSession.text = "Passed: $passed  |  Rejected: $rejected"
     }
 
     // ------------------------------------------------------------------ camera
@@ -187,7 +176,6 @@ class MainActivity : AppCompatActivity() {
                     )
                     camera = bound
 
-                    // Widest field of view; unsupported flags must never crash.
                     try {
                         val minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
                         bound.cameraControl.setZoomRatio(minZoom)
@@ -195,11 +183,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     applyTorch()
                 } catch (t: Throwable) {
-                    Toast.makeText(this, "تعذر تشغيل الكاميرا: ${t.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
                 }
             }, ContextCompat.getMainExecutor(this))
         } catch (t: Throwable) {
-            Toast.makeText(this, "تعذر تشغيل الكاميرا: ${t.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -246,10 +234,6 @@ class MainActivity : AppCompatActivity() {
     // --------------------------------------------------------------- sequence
 
     private fun startThreeShotSequence() {
-        if (yoloDetector == null) {
-            Toast.makeText(this, "الموديل غير جاهز", Toast.LENGTH_SHORT).show()
-            return
-        }
         saveDelays()
 
         val d1 = (etDelay1.text.toString().toLongOrNull() ?: 4L).coerceAtLeast(1L)
@@ -269,8 +253,8 @@ class MainActivity : AppCompatActivity() {
                     takePhoto {
                         runStepTimer(3, d3) {
                             takePhoto {
-                                tvCountdown.text = "جاري تحليل الزوايا الثلاث..."
-                                analyzeCleanFullFrames()
+                                tvCountdown.text = "Analyzing 3 Angles via Roboflow AI..."
+                                analyzeViaRoboflow()
                             }
                         }
                     }
@@ -283,7 +267,7 @@ class MainActivity : AppCompatActivity() {
         object : CountDownTimer(seconds * 1000, 250) {
             override fun onTick(millisUntilFinished: Long) {
                 val secLeft = (millisUntilFinished / 1000) + 1
-                tvCountdown.text = "التقاط الزاوية ($shotNum / 3) خلال $secLeft ثانية..."
+                tvCountdown.text = "Capturing Angle $shotNum/3 in ${secLeft}s..."
             }
 
             override fun onFinish() {
@@ -338,110 +322,146 @@ class MainActivity : AppCompatActivity() {
 
     // --------------------------------------------------------------- analysis
 
-    private fun analyzeCleanFullFrames() {
-        val detector = yoloDetector
-        if (detector == null) {
-            runOnUiThread {
-                isRunning = false
-                btnStart.isEnabled = true
-                tvCountdown.visibility = View.GONE
-                Toast.makeText(this, "الموديل غير جاهز", Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
-
+    private fun analyzeViaRoboflow() {
         executor.execute {
             if (capturedFrames.isEmpty()) {
-                runOnUiThread {
-                    isRunning = false
-                    btnStart.isEnabled = true
-                    tvCountdown.visibility = View.GONE
-                    Toast.makeText(this, "تعذر التقاط الصور", Toast.LENGTH_SHORT).show()
-                }
+                finishOnUi(
+                    "CARTON NOT DETECTED",
+                    "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
+                    R.drawable.bg_badge_carton,
+                    mutableListOf()
+                )
                 return@execute
             }
 
             val annotatedList = mutableListOf<Bitmap>()
-            val confirmedDefects = mutableSetOf<String>()
-            var goodSeenCount = 0
+            var goodSeen = false
+            var holeSeen = false
+            var deformedSeen = false
+            var totalPredictions = 0
 
             for (frame in capturedFrames) {
-                val detections = try {
-                    detector.detect(frame, confThreshold = 0.20f)
+                val upload = resizeForUpload(frame)
+                val predictions = try {
+                    RoboflowClient.detect(upload.toJpegBytes())
                 } catch (t: Throwable) {
                     emptyList()
                 }
+                totalPredictions += predictions.size
 
-                val mutableBmp = frame.copy(Bitmap.Config.ARGB_8888, true)
-                val canvas = Canvas(mutableBmp)
-                val paint = Paint().apply {
+                val mutable = upload.copy(Bitmap.Config.ARGB_8888, true)
+                val canvas = Canvas(mutable)
+                val boxPaint = Paint().apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 8f
+                    strokeWidth = 6f
                 }
                 val textPaint = Paint().apply {
-                    textSize = 36f
+                    textSize = 30f
                     isFakeBoldText = true
                 }
 
-                val scaleX = frame.width / 640f
-                val scaleY = frame.height / 640f
+                for (p in predictions) {
+                    val isGood = p.label.equals("good", ignoreCase = true)
+                    if (isGood) goodSeen = true
+                    if (p.label.equals("hole", ignoreCase = true)) holeSeen = true
+                    if (p.label.equals("deformed", ignoreCase = true)) deformedSeen = true
 
-                for (det in detections) {
-                    val isGood = det.label == "good"
-                    paint.color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
-                    textPaint.color = paint.color
+                    val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
+                    boxPaint.color = color
+                    textPaint.color = color
 
-                    val l = det.box.left * scaleX
-                    val t = det.box.top * scaleY
-                    val r = det.box.right * scaleX
-                    val b = det.box.bottom * scaleY
-                    canvas.drawRect(l, t, r, b, paint)
-                    canvas.drawText("${det.label} ${(det.confidence * 100).toInt()}%", l, maxOf(40f, t - 10f), textPaint)
-
-                    if (det.label == "hole") confirmedDefects.add("hole (ثقب)")
-                    if (det.label == "deformed") confirmedDefects.add("deformed (تشوه)")
-                    if (det.label == "good") goodSeenCount++
+                    val left = p.x - p.width / 2f
+                    val top = p.y - p.height / 2f
+                    val right = p.x + p.width / 2f
+                    val bottom = p.y + p.height / 2f
+                    canvas.drawRect(left, top, right, bottom, boxPaint)
+                    canvas.drawText(
+                        "${p.label} ${(p.confidence * 100).toInt()}%",
+                        left,
+                        (top - 8f).coerceAtLeast(30f),
+                        textPaint
+                    )
                 }
-                annotatedList.add(mutableBmp)
+                annotatedList.add(mutable)
+
+                if (upload !== frame) upload.recycle()
                 frame.recycle()
             }
             capturedFrames.clear()
 
-            // Straw is visible from only one side: any "good" means straw present.
-            if (goodSeenCount == 0) {
-                confirmedDefects.add("no_straw (بدون شفاطة)")
+            if (totalPredictions == 0) {
+                finishOnUi(
+                    "CARTON NOT DETECTED",
+                    "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
+                    R.drawable.bg_badge_carton,
+                    annotatedList
+                )
+                return@execute
             }
 
-            val isPass = confirmedDefects.isEmpty()
+            val defects = LinkedHashSet<String>()
+            if (holeSeen) defects.add("hole")
+            if (deformedSeen) defects.add("deformed")
+            if (!goodSeen) defects.add("no_straw")
 
-            runOnUiThread {
-                isRunning = false
-                btnStart.isEnabled = true
-                tvCountdown.visibility = View.GONE
-                reportCard.visibility = View.VISIBLE
-
-                if (annotatedList.isNotEmpty()) img0.setImageBitmap(annotatedList[0])
-                if (annotatedList.size > 1) img1.setImageBitmap(annotatedList[1])
-                if (annotatedList.size > 2) img2.setImageBitmap(annotatedList[2])
-
-                if (isPass) {
-                    tvFinalVerdict.text = "سليمة (PASS)"
-                    tvFinalVerdict.setBackgroundResource(R.drawable.bg_badge_pass)
-                    tvStructureResult.text = "التصنيف: good"
+            val isPass = defects.isEmpty()
+            if (isPass) {
+                finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList)
+                runOnUiThread {
                     prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
+                    updateSessionCounter()
                     beep(220)
                     vibrate(180)
-                } else {
-                    tvFinalVerdict.text = "تالفة (REJECT)"
-                    tvFinalVerdict.setBackgroundResource(R.drawable.bg_badge_reject)
-                    tvStructureResult.text = "التصنيف: ${confirmedDefects.joinToString(" + ")}"
+                }
+            } else {
+                finishOnUi(
+                    "REJECT",
+                    "Classification: ${defects.joinToString(" + ")}",
+                    R.drawable.bg_badge_reject,
+                    annotatedList
+                )
+                runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+                    updateSessionCounter()
                     beep(90)
                     vibrate(400)
                 }
-                updateSessionCounter()
             }
         }
+    }
+
+    private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>) {
+        runOnUiThread {
+            isRunning = false
+            btnStart.isEnabled = true
+            tvCountdown.visibility = View.GONE
+            reportCard.visibility = View.VISIBLE
+
+            if (annotated.isNotEmpty()) img0.setImageBitmap(annotated[0])
+            if (annotated.size > 1) img1.setImageBitmap(annotated[1])
+            if (annotated.size > 2) img2.setImageBitmap(annotated[2])
+
+            tvFinalVerdict.text = banner
+            tvFinalVerdict.setBackgroundResource(backgroundRes)
+            tvStructureResult.text = details
+        }
+    }
+
+    // ------------------------------------------------------------------ images
+
+    private fun resizeForUpload(src: Bitmap): Bitmap {
+        val maxSide = maxOf(src.width, src.height)
+        if (maxSide <= UPLOAD_MAX_DIM) return src
+        val scale = UPLOAD_MAX_DIM.toFloat() / maxSide
+        val w = (src.width * scale).toInt().coerceAtLeast(1)
+        val h = (src.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, w, h, true)
+    }
+
+    private fun Bitmap.toJpegBytes(): ByteArray {
+        val out = ByteArrayOutputStream()
+        compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        return out.toByteArray()
     }
 
     override fun onDestroy() {

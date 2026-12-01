@@ -34,7 +34,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="زاوية 1 (T1)"
+                    android:text="Angle 1 (T1)"
                     android:textColor="@color/qg_text_dim"
                     android:textSize="11sp" />
                 <EditText
@@ -62,7 +62,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="زاوية 2 (T2)"
+                    android:text="Angle 2 (T2)"
                     android:textColor="@color/qg_text_dim"
                     android:textSize="11sp" />
                 <EditText
@@ -90,7 +90,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="زاوية 3 (T3)"
+                    android:text="Angle 3 (T3)"
                     android:textColor="@color/qg_text_dim"
                     android:textSize="11sp" />
                 <EditText
@@ -140,7 +140,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:text="سليمة: 0  |  تالفة: 0"
+            android:text="Passed: 0  |  Rejected: 0"
             android:textColor="@color/qg_text_dim"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -231,7 +231,7 @@
                 android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:textColor="@color/qg_text"
-                android:textSize="16sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -241,7 +241,7 @@
             android:layout_height="54dp"
             android:background="@drawable/bg_button"
             android:backgroundTint="@color/qg_pass"
-            android:text="بدء الفحص (3 زوايا)"
+            android:text="Start 3-Shot Inspection"
             android:textColor="#FFFFFF"
             android:textSize="17sp"
             android:textStyle="bold" />
