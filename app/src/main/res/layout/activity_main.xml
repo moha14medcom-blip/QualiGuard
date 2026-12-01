@@ -1,102 +1,152 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://android.com"
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D0D0D">
+    android:background="@color/qg_page">
 
     <androidx.camera.view.PreviewView
         android:id="@+id/viewFinder"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- ================= TOP: TIMING + FLASH ================= -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_margin="12dp"
-        android:background="#CC1A1A1A"
-        android:orientation="horizontal"
-        android:padding="10dp">
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="12dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
-            <TextView
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="زاوية 1 (T1)"
+                    android:textColor="@color/qg_text_dim"
+                    android:textSize="11sp" />
+                <EditText
+                    android:id="@+id/etDelay1"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_input"
+                    android:gravity="center"
+                    android:inputType="number"
+                    android:maxLength="3"
+                    android:text="4"
+                    android:textColor="@color/qg_text"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="زاوية 2 (T2)"
+                    android:textColor="@color/qg_text_dim"
+                    android:textSize="11sp" />
+                <EditText
+                    android:id="@+id/etDelay2"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_input"
+                    android:gravity="center"
+                    android:inputType="number"
+                    android:maxLength="3"
+                    android:text="6"
+                    android:textColor="@color/qg_text"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="زاوية 3 (T3)"
+                    android:textColor="@color/qg_text_dim"
+                    android:textSize="11sp" />
+                <EditText
+                    android:id="@+id/etDelay3"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_input"
+                    android:gravity="center"
+                    android:inputType="number"
+                    android:maxLength="3"
+                    android:text="9"
+                    android:textColor="@color/qg_text"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="زاوية 1 (T1)"
-                android:textColor="#BDBDBD"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/etDelay1"
-                android:layout_width="65dp"
-                android:layout_height="38dp"
-                android:layout_marginTop="4dp"
-                android:background="#2C2C2C"
+                android:layout_marginStart="8dp"
                 android:gravity="center"
-                android:inputType="number"
-                android:text="4"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FLASH"
+                    android:textColor="@color/qg_text_dim"
+                    android:textSize="11sp" />
+                <Button
+                    android:id="@+id/btnTorch"
+                    android:layout_width="72dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_button"
+                    android:backgroundTint="@color/qg_field"
+                    android:text="ON"
+                    android:textColor="@color/qg_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="0dp"
+        <TextView
+            android:id="@+id/tvSession"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginTop="10dp"
             android:gravity="center"
-            android:orientation="vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="زاوية 2 (T2)"
-                android:textColor="#BDBDBD"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/etDelay2"
-                android:layout_width="65dp"
-                android:layout_height="38dp"
-                android:layout_marginTop="4dp"
-                android:background="#2C2C2C"
-                android:gravity="center"
-                android:inputType="number"
-                android:text="6"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="زاوية 3 (T3)"
-                android:textColor="#BDBDBD"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/etDelay3"
-                android:layout_width="65dp"
-                android:layout_height="38dp"
-                android:layout_marginTop="4dp"
-                android:background="#2C2C2C"
-                android:gravity="center"
-                android:inputType="number"
-                android:text="9"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+            android:text="سليمة: 0  |  تالفة: 0"
+            android:textColor="@color/qg_text_dim"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- ================= BOTTOM: STATUS + REPORT ================= -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -109,7 +159,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:background="#CC000000"
+            android:background="@drawable/bg_status"
             android:gravity="center"
             android:padding="10dp"
             android:textColor="#00E676"
@@ -122,35 +172,44 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:background="#E61A1A1A"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="12dp"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="110dp"
+                android:layout_height="112dp"
                 android:layout_marginBottom="10dp"
                 android:orientation="horizontal">
+
                 <ImageView
                     android:id="@+id/img0"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/app_name"
                     android:scaleType="centerCrop" />
+
                 <ImageView
                     android:id="@+id/img1"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/app_name"
                     android:scaleType="centerCrop" />
+
                 <ImageView
                     android:id="@+id/img2"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/app_name"
                     android:scaleType="centerCrop" />
             </LinearLayout>
 
@@ -158,8 +217,9 @@
                 android:id="@+id/tvFinalVerdict"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_neutral"
                 android:gravity="center"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:textColor="#FFFFFF"
                 android:textSize="19sp"
                 android:textStyle="bold" />
@@ -170,7 +230,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/qg_text"
                 android:textSize="16sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -178,10 +238,11 @@
         <Button
             android:id="@+id/btnStart"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:backgroundTint="#00C853"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_button"
+            android:backgroundTint="@color/qg_pass"
             android:text="بدء الفحص (3 زوايا)"
-            android:textColor="#000000"
+            android:textColor="#FFFFFF"
             android:textSize="17sp"
             android:textStyle="bold" />
     </LinearLayout>
