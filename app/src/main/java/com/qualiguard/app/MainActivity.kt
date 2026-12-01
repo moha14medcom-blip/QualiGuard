@@ -79,12 +79,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
-        const val UPLOAD_SIZE = 640
-        const val JPEG_QUALITY = 90
-        const val MIN_CONFIDENCE = 0.35f
-        const val NO_STRAW_CONF = 0.40f
-        const val GOOD_CONF = 0.60f
-        const val HIGH_GOOD_CONF = 0.72f
+        const val UPLOAD_MAX_DIM = 1024
+        const val JPEG_QUALITY = 95
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -353,11 +349,10 @@ class MainActivity : AppCompatActivity() {
 
             val annotatedList = mutableListOf<Bitmap>()
             var cartonDetected = false
-            var goodConfirmed = false
-            var goodHigh = false
             var holeSeen = false
             var deformedSeen = false
-            var noStrawSeen = false
+            var goodInA1 = false
+            var goodInA3 = false
             var networkFailed = false
             val debugParts = mutableListOf<String>()
 
@@ -370,7 +365,7 @@ class MainActivity : AppCompatActivity() {
                     emptyList()
                 }
 
-                if (raw.any { it.confidence >= MIN_CONFIDENCE }) cartonDetected = true
+                if (raw.isNotEmpty()) cartonDetected = true
 
                 // Raw debug line: exact classes & confidences returned by the API.
                 val rawText = if (raw.isEmpty()) {
@@ -380,25 +375,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 debugParts.add("A${index + 1}: $rawText")
 
-                // Strict per-class thresholds; defects always override good.
+                // Zero confidence filtering: EVERY returned prediction counts.
                 for (p in raw) {
                     when (p.label.lowercase(Locale.US)) {
+                        "hole" -> holeSeen = true
+                        "deformed" -> deformedSeen = true
+                        // Straw is judged from Angle 1 (index 0) and Angle 3 (index 2) only.
                         "good" -> {
-                            if (p.confidence >= GOOD_CONF) goodConfirmed = true
-                            if (p.confidence >= HIGH_GOOD_CONF) goodHigh = true
+                            if (index == 0) goodInA1 = true
+                            if (index == 2) goodInA3 = true
                         }
-                        "hole" -> if (p.confidence >= MIN_CONFIDENCE) holeSeen = true
-                        "deformed" -> if (p.confidence >= MIN_CONFIDENCE) deformedSeen = true
-                        "no_straw" -> if (p.confidence >= NO_STRAW_CONF) noStrawSeen = true
                     }
                 }
 
-                // Draw ONLY boxes that count toward the verdict, so boxes stay synced.
-                val drawn = raw.filter { p ->
-                    val label = p.label.lowercase(Locale.US)
-                    if (label == "no_straw") p.confidence >= NO_STRAW_CONF else p.confidence >= MIN_CONFIDENCE
-                }
-
+                // Draw ALL returned boxes (Green = good, Red = any defect).
                 val mutable = upload.copy(Bitmap.Config.ARGB_8888, true)
                 val canvas = Canvas(mutable)
                 val boxPaint = Paint().apply {
@@ -410,9 +400,8 @@ class MainActivity : AppCompatActivity() {
                     isFakeBoldText = true
                 }
 
-                for (p in drawn) {
+                for (p in raw) {
                     val isGood = p.label.equals("good", ignoreCase = true)
-                    // Green = good, Red = any defect (hole / deformed / no_straw).
                     val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
                     boxPaint.color = color
                     textPaint.color = color
@@ -459,15 +448,14 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
 
-            // Strict all-defects override: any defect wins over good.
+            // Any defect wins over good.
             val detected = LinkedHashSet<String>()
             if (holeSeen) detected.add("hole")
             if (deformedSeen) detected.add("deformed")
-            val noStrawFlag = (noStrawSeen && !goodHigh) || (!goodConfirmed && cartonDetected)
-            if (noStrawFlag) detected.add("no_straw")
+            // Angle 1 & 3 straw rule: good in either A1 or A3 => straw present.
+            if (!(goodInA1 || goodInA3)) detected.add("no_straw")
 
-            // PASS only when NO defect at all AND at least one angle confirmed good >= 0.60.
-            val isPass = detected.isEmpty() && goodConfirmed
+            val isPass = detected.isEmpty()
             if (isPass) {
                 finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList, debugLine)
                 runOnUiThread {
@@ -515,7 +503,13 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ images
 
     private fun resizeForUpload(src: Bitmap): Bitmap {
-        return Bitmap.createScaledBitmap(src, UPLOAD_SIZE, UPLOAD_SIZE, true)
+        // Preserve the exact camera aspect ratio: scale the longest side to UPLOAD_MAX_DIM.
+        val maxSide = maxOf(src.width, src.height)
+        if (maxSide <= UPLOAD_MAX_DIM) return src
+        val scale = UPLOAD_MAX_DIM.toFloat() / maxSide
+        val w = (src.width * scale).toInt().coerceAtLeast(1)
+        val h = (src.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, w, h, true)
     }
 
     private fun Bitmap.toJpegBytes(): ByteArray {
