@@ -16,6 +16,7 @@
     <string name="report_title">FINAL INSPECTION REPORT</string>
     <string name="report_title_ar">التقرير النهائي للفحص</string>
     <string name="label_classification">CLASSIFICATION</string>
+    <string name="label_visual_report">VISUAL VERIFICATION · 3 ANGLES</string>
 
     <string name="badge_ready">READY / جاهز</string>
     <string name="verdict_pass">سليمة (PASS)</string>

@@ -147,6 +147,54 @@
                 style="@style/QgSectionSubtitle"
                 android:text="@string/report_title_ar" />
 
+            <!-- Annotated verification thumbnails (one per captured angle) -->
+            <TextView
+                style="@style/QgFieldLabel"
+                android:text="@string/label_visual_report" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/ivThumb1"
+                    android:layout_width="0dp"
+                    android:layout_height="120dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/label_t1"
+                    android:padding="2dp"
+                    android:scaleType="fitCenter"
+                    android:visibility="invisible" />
+
+                <ImageView
+                    android:id="@+id/ivThumb2"
+                    android:layout_width="0dp"
+                    android:layout_height="120dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/label_t2"
+                    android:padding="2dp"
+                    android:scaleType="fitCenter"
+                    android:visibility="invisible" />
+
+                <ImageView
+                    android:id="@+id/ivThumb3"
+                    android:layout_width="0dp"
+                    android:layout_height="120dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:contentDescription="@string/label_t3"
+                    android:padding="2dp"
+                    android:scaleType="fitCenter"
+                    android:visibility="invisible" />
+            </LinearLayout>
+
             <!-- Final status badge -->
             <TextView
                 android:id="@+id/tvBadge"

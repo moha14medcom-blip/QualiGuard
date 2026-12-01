@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -43,7 +44,10 @@ data class YoloResult(val detections: List<Detection>) {
 }
 
 /**
- * LiteRT (TFLite) inference engine for `best_w8a32.tflite`.
+ * LiteRT (TFLite) inference engine.
+ *
+ * Loads the full-precision FP32 model `best.tflite` for maximum accuracy and
+ * falls back to `best_w8a32.tflite` only when the FP32 model is missing.
  *
  * The tensor layout is inspected at runtime, so the code is immune to shape
  * mismatches:
@@ -54,12 +58,19 @@ data class YoloResult(val detections: List<Detection>) {
  *             or [1, N, 6] (end-to-end export that already contains NMS)
  *
  * Preprocessing uses Letterbox padding (aspect ratio preserved, gray 114 pad).
+ * Boxes that arrive normalized (0..1) are scaled to input pixels before NMS.
  */
 class YoloDetector(context: Context) {
 
     companion object {
         private const val TAG = "QualiGuard/Yolo"
-        const val MODEL_FILE = "best_w8a32.tflite"
+
+        /** Full-precision FP32 model (preferred for maximum accuracy). */
+        const val MODEL_FILE_FP32 = "best.tflite"
+
+        /** Quantized fallback used only when the FP32 model is absent. */
+        const val MODEL_FILE_FALLBACK = "best_w8a32.tflite"
+
         const val CONF_THRESHOLD = 0.45f
         const val IOU_THRESHOLD = 0.45f
         const val MAX_DETECTIONS = 100
@@ -94,11 +105,8 @@ class YoloDetector(context: Context) {
     private val pixels: IntArray
 
     init {
-        val model = loadModel(context, MODEL_FILE)
-        interpreter = Interpreter(
-            model,
-            Interpreter.Options().setNumThreads(Runtime.getRuntime().availableProcessors())
-        )
+        val model = openModel(context)
+        interpreter = buildInterpreter(model)
 
         inputShape = interpreter.getInputTensor(0).shape()
         outputShape = interpreter.getOutputTensor(0).shape()
@@ -319,7 +327,16 @@ class YoloDetector(context: Context) {
         fun value(attr: Int, anchor: Int): Float =
             if (attrsFirst) raw(attr * anchors + anchor) else raw(anchor * attrs + attr)
 
-        val out = ArrayList<Detection>()
+        // Collect raw candidates while tracking the largest coordinate so we can
+        // detect models that emit normalized (0..1) boxes instead of input pixels.
+        val classIds = ArrayList<Int>()
+        val scores = ArrayList<Float>()
+        val cxs = ArrayList<Float>()
+        val cys = ArrayList<Float>()
+        val ws = ArrayList<Float>()
+        val hs = ArrayList<Float>()
+        var maxCoord = 0f
+
         for (i in 0 until anchors) {
             var bestClass = -1
             var bestScore = confThreshold
@@ -335,11 +352,32 @@ class YoloDetector(context: Context) {
             val cy = value(1, i)
             val w = value(2, i)
             val h = value(3, i)
+            maxCoord = max(maxCoord, max(max(abs(cx), abs(cy)), max(abs(w), abs(h))))
+            classIds.add(bestClass)
+            scores.add(bestScore)
+            cxs.add(cx)
+            cys.add(cy)
+            ws.add(w)
+            hs.add(h)
+        }
+
+        // Normalized (0..1) boxes -> scale to input pixels before NMS.
+        val normalized = maxCoord in 0.0001f..2.0f
+        val sx = if (normalized) inW.toFloat() else 1f
+        val sy = if (normalized) inH.toFloat() else 1f
+
+        val out = ArrayList<Detection>(classIds.size)
+        for (k in classIds.indices) {
+            val cx = cxs[k] * sx
+            val cy = cys[k] * sy
+            val w = ws[k] * sx
+            val h = hs[k] * sy
+            val cls = classIds[k]
             out.add(
                 Detection(
-                    bestClass,
-                    LABELS[bestClass],
-                    bestScore,
+                    cls,
+                    LABELS[cls],
+                    scores[k],
                     floatArrayOf(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
                 )
             )
@@ -390,7 +428,62 @@ class YoloDetector(context: Context) {
         }
     }
 
+    // --------------------------------------------------------------- box utils
+
+    /**
+     * Maps a box expressed in the 640-space Letterboxed input back to the
+     * coordinates of the original [srcW] x [srcH] frame (for drawing).
+     */
+    fun mapBoxToFrame(box: FloatArray, srcW: Int, srcH: Int): FloatArray {
+        val scale = min(inW / srcW.toFloat(), inH / srcH.toFloat())
+        val newW = max(1, (srcW * scale).roundToInt())
+        val newH = max(1, (srcH * scale).roundToInt())
+        val dx = (inW - newW) / 2f
+        val dy = (inH - newH) / 2f
+        fun x(v: Float) = ((v - dx) / scale).coerceIn(0f, srcW.toFloat())
+        fun y(v: Float) = ((v - dy) / scale).coerceIn(0f, srcH.toFloat())
+        return floatArrayOf(x(box[0]), y(box[1]), x(box[2]), y(box[3]))
+    }
+
     // ------------------------------------------------------------- model file
+
+    /** Loads `best.tflite` (FP32) and falls back to the quantized model if absent. */
+    private fun openModel(context: Context): MappedByteBuffer {
+        return try {
+            loadModel(context, MODEL_FILE_FP32)
+        } catch (t: Throwable) {
+            Log.w(TAG, "$MODEL_FILE_FP32 unavailable, falling back to $MODEL_FILE_FALLBACK", t)
+            loadModel(context, MODEL_FILE_FALLBACK)
+        }
+    }
+
+    /**
+     * Builds the interpreter with maximum CPU threads plus XNNPACK / NNAPI
+     * acceleration, degrading gracefully when a delegate is unsupported.
+     */
+    private fun buildInterpreter(model: MappedByteBuffer): Interpreter {
+        val threads = Runtime.getRuntime().availableProcessors()
+        val attempts = listOf(
+            Interpreter.Options()
+                .setNumThreads(threads)
+                .setUseXNNPACK(true)
+                .setUseNNAPI(true),
+            Interpreter.Options()
+                .setNumThreads(threads)
+                .setUseXNNPACK(true),
+            Interpreter.Options().setNumThreads(threads)
+        )
+        var last: Throwable? = null
+        for (options in attempts) {
+            try {
+                return Interpreter(model, options)
+            } catch (t: Throwable) {
+                last = t
+                Log.w(TAG, "interpreter init attempt failed", t)
+            }
+        }
+        throw IllegalStateException("Unable to initialize TFLite interpreter", last)
+    }
 
     private fun loadModel(context: Context, name: String): MappedByteBuffer {
         // `noCompress 'tflite'` guarantees the asset can be memory-mapped directly.
