@@ -42,6 +42,7 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : AppCompatActivity() {
 
@@ -368,8 +369,8 @@ class MainActivity : AppCompatActivity() {
             }
             capturedFrames.clear()
 
-            val networkFailed = AtomicBoolean(false)
             val geminiFailed = AtomicBoolean(false)
+            val geminiError = AtomicReference<String?>(null)
 
             // Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
             val roboFutures = frames.map { bmp ->
@@ -378,7 +379,6 @@ class MainActivity : AppCompatActivity() {
                     try {
                         RoboflowClient.detect(bytes)
                     } catch (t: Throwable) {
-                        networkFailed.set(true)
                         emptyList()
                     }
                 })
@@ -390,12 +390,14 @@ class MainActivity : AppCompatActivity() {
                 try {
                     if (geminiApiKey.isBlank()) {
                         geminiFailed.set(true)
+                        geminiError.set("Missing Gemini API key")
                         null
                     } else {
                         GeminiClient.inspect(jpegList, geminiApiKey)
                     }
                 } catch (t: Throwable) {
                     geminiFailed.set(true)
+                    geminiError.set(t.message ?: t.toString())
                     null
                 }
             })
@@ -403,7 +405,6 @@ class MainActivity : AppCompatActivity() {
             // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
             val annotatedList = mutableListOf<Bitmap>()
             val debugParts = mutableListOf<String>()
-            var roboAny = false
             var roboHoleHigh = false
             var roboDeformedHigh = false
 
@@ -418,7 +419,6 @@ class MainActivity : AppCompatActivity() {
                 debugParts.add("A${index + 1}: $rawText")
 
                 for (p in preds) {
-                    if (p.confidence >= MIN_CONFIDENCE) roboAny = true
                     if (p.confidence >= ROBO_CONF) {
                         when (p.label.lowercase(Locale.US)) {
                             "hole" -> roboHoleHigh = true
@@ -461,30 +461,36 @@ class MainActivity : AppCompatActivity() {
             }
 
             // ---- Stage 2: collect the Gemini verdict.
-            val gemini = try { geminiFuture.get() } catch (t: Throwable) { geminiFailed.set(true); null }
+            val gemini = try {
+                geminiFuture.get()
+            } catch (t: Throwable) {
+                geminiFailed.set(true)
+                geminiError.set(t.message ?: t.toString())
+                null
+            }
             gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
             val debugLine = debugParts.joinToString(" | ")
 
             frames.forEach { it.recycle() }
 
-            // Both engines unreachable and nothing localized -> connection error.
-            if (gemini == null && !roboAny && (networkFailed.get() || geminiFailed.get())) {
+            // Gemini is the authoritative inspector: any failure must NEVER PASS.
+            if (gemini == null) {
+                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
                 finishOnUi(
-                    "CONNECTION ERROR",
-                    "Could not reach the detection server. Check your internet connection and tap Start to retry.",
-                    R.drawable.bg_badge_carton,
+                    "GEMINI ERROR",
+                    "GEMINI ERROR: $msg",
+                    R.drawable.bg_badge_reject,
                     annotatedList,
                     debugLine
                 )
                 return@execute
             }
 
-            // Carton not detected: Gemini says absent AND Roboflow localized nothing.
-            val cartonPresent = gemini?.cartonPresent ?: roboAny
-            if (!cartonPresent && !roboAny) {
+            // Carton not detected: Gemini reports no milk carton in the 3 angles.
+            if (!gemini.cartonPresent) {
                 finishOnUi(
                     "CARTON NOT DETECTED",
-                    "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
+                    "Gemini: no milk carton visible in the 3 angles. Please reposition and retry.",
                     R.drawable.bg_badge_carton,
                     annotatedList,
                     debugLine
@@ -494,12 +500,18 @@ class MainActivity : AppCompatActivity() {
 
             // Strict mutual exclusion: defects NEVER mix with good.
             val detected = LinkedHashSet<String>()
-            if (gemini?.deformed == true || roboDeformedHigh) detected.add("deformed")
-            if (gemini?.hole == true || roboHoleHigh) detected.add("hole")
-            if (gemini?.noStraw == true) detected.add("no_straw")
+            if (gemini.deformed || roboDeformedHigh) detected.add("deformed")
+            if (gemini.hole || roboHoleHigh) detected.add("hole")
+            if (gemini.noStraw) detected.add("no_straw")
 
+            val reason = gemini.reason.trim()
             if (detected.isEmpty()) {
-                finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList, debugLine)
+                val details = buildString {
+                    append("GEMINI AI VERIFIED\n")
+                    append("Classification: good")
+                    if (reason.isNotBlank()) append("\n").append(reason)
+                }
+                finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
                     updateSessionCounter()
@@ -507,9 +519,11 @@ class MainActivity : AppCompatActivity() {
                     vibrate(180)
                 }
             } else {
-                val reason = gemini?.reason.orEmpty().trim()
-                val classification = "Classification: ${detected.joinToString(" + ")}"
-                val details = if (reason.isBlank()) classification else "$classification\n$reason"
+                val details = buildString {
+                    append("GEMINI AI VERIFIED\n")
+                    append("Classification: ").append(detected.joinToString(" + "))
+                    if (reason.isNotBlank()) append("\n").append(reason)
+                }
                 finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()

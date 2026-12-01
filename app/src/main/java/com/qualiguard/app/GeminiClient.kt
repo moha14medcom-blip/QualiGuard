@@ -22,7 +22,7 @@ data class GeminiVerdict(
 object GeminiClient {
 
     private const val ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
 
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 45_000
@@ -69,19 +69,24 @@ object GeminiClient {
     private fun post(body: String, apiKey: String): String {
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL("$ENDPOINT?key=$apiKey").openConnection() as HttpURLConnection).apply {
+            connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("x-goog-api-key", apiKey)
+                setRequestProperty("X-goog-api-key", apiKey.trim())
             }
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            return stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code != 200) {
+                val errorBody = connection.errorStream
+                    ?.bufferedReader()?.use { it.readText() }
+                    .orEmpty()
+                throw IllegalStateException("HTTP $code: $errorBody")
+            }
+            return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection?.disconnect()
         }
