@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.AudioManager
@@ -39,7 +41,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -64,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private var camera: Camera? = null
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val pool = Executors.newFixedThreadPool(6)
     private val capturedFrames = mutableListOf<Bitmap>()
     private var isRunning = false
     private var torchOn = true
@@ -79,8 +84,11 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
-        const val UPLOAD_MAX_DIM = 1024
-        const val JPEG_QUALITY = 95
+        const val UPLOAD_MAX_DIM = 1280
+        const val JPEG_QUALITY = 98
+        const val MIN_CONFIDENCE = 0.25f
+        const val GOOD_CONF = 0.45f
+        const val CONTRAST_BOOST = 1.35f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -348,24 +356,45 @@ class MainActivity : AppCompatActivity() {
             }
 
             val annotatedList = mutableListOf<Bitmap>()
+            val networkFailed = AtomicBoolean(false)
             var cartonDetected = false
             var holeSeen = false
             var deformedSeen = false
             var goodInA1 = false
             var goodInA3 = false
-            var networkFailed = false
             val debugParts = mutableListOf<String>()
 
             for ((index, frame) in capturedFrames.withIndex()) {
-                val upload = resizeForUpload(frame)
-                val raw = try {
-                    RoboflowClient.detect(upload.toJpegBytes())
-                } catch (t: Throwable) {
-                    networkFailed = true
-                    emptyList()
-                }
+                val base = resizeForUpload(frame)
+                val enhanced = applyContrast(base, CONTRAST_BOOST)
 
-                if (raw.isNotEmpty()) cartonDetected = true
+                val baseBytes = base.toJpegBytes()
+                val enhancedBytes = enhanced.toJpegBytes()
+
+                // 2 high-res passes per angle, sent in parallel (6 cloud calls per carton).
+                val task1: Callable<List<Prediction>> = Callable {
+                    try {
+                        RoboflowClient.detect(baseBytes)
+                    } catch (t: Throwable) {
+                        networkFailed.set(true)
+                        emptyList()
+                    }
+                }
+                val task2: Callable<List<Prediction>> = Callable {
+                    try {
+                        RoboflowClient.detect(enhancedBytes)
+                    } catch (t: Throwable) {
+                        networkFailed.set(true)
+                        emptyList()
+                    }
+                }
+                val f1 = pool.submit(task1)
+                val f2 = pool.submit(task2)
+                val p1 = try { f1.get() } catch (t: Throwable) { emptyList<Prediction>() }
+                val p2 = try { f2.get() } catch (t: Throwable) { emptyList<Prediction>() }
+                val raw = p1 + p2
+
+                if (raw.any { it.confidence >= MIN_CONFIDENCE }) cartonDetected = true
 
                 // Raw debug line: exact classes & confidences returned by the API.
                 val rawText = if (raw.isEmpty()) {
@@ -375,21 +404,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 debugParts.add("A${index + 1}: $rawText")
 
-                // Zero confidence filtering: EVERY returned prediction counts.
                 for (p in raw) {
                     when (p.label.lowercase(Locale.US)) {
-                        "hole" -> holeSeen = true
-                        "deformed" -> deformedSeen = true
+                        "hole" -> if (p.confidence >= MIN_CONFIDENCE) holeSeen = true
+                        "deformed" -> if (p.confidence >= MIN_CONFIDENCE) deformedSeen = true
                         // Straw is judged from Angle 1 (index 0) and Angle 3 (index 2) only.
-                        "good" -> {
+                        "good" -> if (p.confidence >= GOOD_CONF) {
                             if (index == 0) goodInA1 = true
                             if (index == 2) goodInA3 = true
                         }
                     }
                 }
 
-                // Draw ALL returned boxes (Green = good, Red = any defect).
-                val mutable = upload.copy(Bitmap.Config.ARGB_8888, true)
+                // Draw valid boxes (>= 0.25): Green = good, Red = any defect.
+                val mutable = base.copy(Bitmap.Config.ARGB_8888, true)
                 val canvas = Canvas(mutable)
                 val boxPaint = Paint().apply {
                     style = Paint.Style.STROKE
@@ -401,6 +429,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 for (p in raw) {
+                    if (p.confidence < MIN_CONFIDENCE) continue
                     val isGood = p.label.equals("good", ignoreCase = true)
                     val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
                     boxPaint.color = color
@@ -420,7 +449,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 annotatedList.add(mutable)
 
-                if (upload !== frame) upload.recycle()
+                enhanced.recycle()
+                if (base !== frame) base.recycle()
                 frame.recycle()
             }
             capturedFrames.clear()
@@ -428,7 +458,7 @@ class MainActivity : AppCompatActivity() {
             val debugLine = debugParts.joinToString(" | ")
 
             if (!cartonDetected) {
-                if (networkFailed) {
+                if (networkFailed.get()) {
                     finishOnUi(
                         "CONNECTION ERROR",
                         "Could not reach the detection server. Check your internet connection and tap Start to retry.",
@@ -448,7 +478,7 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
 
-            // Any defect wins over good.
+            // Strict mutual exclusion: defects NEVER mix with good.
             val detected = LinkedHashSet<String>()
             if (holeSeen) detected.add("hole")
             if (deformedSeen) detected.add("deformed")
@@ -516,6 +546,24 @@ class MainActivity : AppCompatActivity() {
         val out = ByteArrayOutputStream()
         compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
         return out.toByteArray()
+    }
+
+    /** Returns a contrast-boosted copy so subtle dents/creases stand out to RF-DETR. */
+    private fun applyContrast(src: Bitmap, contrast: Float): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val offset = (-0.5f * contrast + 0.5f) * 255f
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, offset,
+                0f, contrast, 0f, 0f, offset,
+                0f, 0f, contrast, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
     }
 
     override fun onDestroy() {
