@@ -21,8 +21,12 @@ data class GeminiVerdict(
  */
 object GeminiClient {
 
-    private const val ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+    /** Tried in order until one returns HTTP 200 (guards against 503/429/404 spikes). */
+    private val MODELS = listOf(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent"
+    )
 
     private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 45_000
@@ -67,29 +71,36 @@ object GeminiClient {
     }
 
     private fun post(body: String, apiKey: String): String {
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("X-goog-api-key", apiKey.trim())
-            }
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        var lastError = "All Gemini models failed"
+        for (modelUrl in MODELS) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("X-goog-api-key", apiKey.trim())
+                }
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
-            val code = connection.responseCode
-            if (code != 200) {
+                val code = connection.responseCode
+                if (code == 200) {
+                    return connection.inputStream.bufferedReader().use { it.readText() }
+                }
                 val errorBody = connection.errorStream
                     ?.bufferedReader()?.use { it.readText() }
                     .orEmpty()
-                throw IllegalStateException("HTTP $code: $errorBody")
+                lastError = "HTTP $code: $errorBody"
+                // Temporary high demand (503/429) or missing model (404) -> try the next model.
+                if (code == 503 || code == 429 || code == 404) continue
+                throw IllegalStateException(lastError)
+            } finally {
+                connection?.disconnect()
             }
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection?.disconnect()
         }
+        throw IllegalStateException(lastError)
     }
 
     private fun parse(json: String): GeminiVerdict {
