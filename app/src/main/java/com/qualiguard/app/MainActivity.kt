@@ -50,41 +50,11 @@ class MainActivity : AppCompatActivity() {
         const val SHOTS = 3
         const val MAX_FRAME_DIMENSION = 1600
 
-        /** TTA passes per captured image: Original, Center-Crop, Horizontal-Flip. */
-        const val TTA_PASSES = 3
+        /** YOLO confidence threshold used for every detection. */
+        const val CONF_THRESHOLD = 0.45f
 
-        /** Confirmations required out of [TTA_PASSES] to accept a per-image detection. */
-        const val CONSENSUS_PASSES = 2
-
-        /** Minimum confidence for one TTA pass to count as a confirmation. */
-        const val VOTE_CONF = 0.50f
-
-        /** Center-crop fraction used by the multi-crop ensemble. */
-        const val CROP_FRACTION = 0.80f
-
-        /** Minimum number of images that must confirm `no_straw`. */
+        /** Minimum number of images that must detect `no_straw`. */
         const val NO_STRAW_MIN_IMAGES = 2
-    }
-
-    /** One augmented view of a captured frame plus its box-mapping back to the frame. */
-    private class AugVariant(
-        val bitmap: Bitmap,
-        val temporary: Boolean,
-        val toFrame: (FloatArray) -> FloatArray
-    )
-
-    /**
-     * The TTA-consensus verdict for one captured image. Each field holds the
-     * accepted box (already mapped to the frame) or null when not confirmed.
-     */
-    private class AngleVerdict(
-        val good: Detection?,
-        val hole: Detection?,
-        val deformed: Detection?,
-        val noStraw: Detection?
-    ) {
-        /** The confirmed detections in draw order (good first, then defects). */
-        fun detections(): List<Detection> = listOfNotNull(good, hole, deformed, noStraw)
     }
 
     // ---- Views ------------------------------------------------------------
@@ -403,18 +373,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        setStatus("Running 9-pass TTA ensemble... (تحليل موسّع ٩ مرات)")
+        setStatus("Running YOLO on 3 angles... (تحليل الصور الثلاث)")
         analysisExecutor.execute { runAnalysis(frames) }
     }
 
     /**
-     * Test-Time Augmentation + multi-crop ensemble with strict per-angle
-     * consensus. Each of the 3 upright frames is inferred in 3 augmented
-     * variants (original, 80% center crop, horizontal flip). A detection is
-     * accepted for an angle only when it recurs in at least 2 of that image's
-     * 3 passes at >= 0.50 confidence, which filters single-frame shadow /
-     * reflection glitches. Only the accepted boxes are drawn, and the final
-     * report is built from exactly those boxes so both always match 100%.
+     * Runs YOLO once on each of the 3 original upright full frames (no TTA),
+     * then draws the exact detected boxes onto each captured image. The final
+     * report is built from those same boxes so it always matches the images.
      */
     private fun runAnalysis(frames: List<Bitmap>) {
         val detector = yolo
@@ -424,68 +390,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
-            val verdicts = ArrayList<AngleVerdict>(SHOTS)
+            val perImage = ArrayList<List<Detection>>(SHOTS)
             val annotated = ArrayList<Bitmap>(SHOTS)
 
-            for (angle in 0 until SHOTS) {
-                val frame = frames[angle]
-                val variants = buildVariants(detector, frame)
-
-                val results = ArrayList<YoloResult>(variants.size)
-                val mapped = ArrayList<List<Detection>>(variants.size)
-                for (variant in variants) {
-                    val result = detector.detect(variant.bitmap, VOTE_CONF)
-                    results.add(result)
-                    mapped.add(
-                        result.detections.map {
-                            Detection(it.classId, it.label, it.confidence, variant.toFrame(it.box))
-                        }
+            for (frame in frames) {
+                val result = detector.detect(frame, CONF_THRESHOLD)
+                val mapped = result.detections.map {
+                    Detection(
+                        it.classId,
+                        it.label,
+                        it.confidence,
+                        detector.mapBoxToFrame(it.box, frame.width, frame.height)
                     )
                 }
-                variants.forEach { if (it.temporary) it.bitmap.recycle() }
-
-                val verdict = confirmAngle(results, mapped)
-                verdicts.add(verdict)
-                annotated.add(annotate(frame, verdict.detections()))
+                perImage.add(mapped)
+                annotated.add(annotate(frame, mapped))
             }
 
-            val report = buildReport(verdicts)
+            val report = buildReport(perImage)
             mainHandler.post { renderReport(report, annotated) }
         } catch (t: Throwable) {
             Log.e(TAG, "Analysis failed", t)
             mainHandler.post { finishWithFailure("Analysis error: ${t.message}") }
         }
-    }
-
-    /** Builds the [TTA_PASSES] augmented variants for one frame, each with a box-mapping back to the frame. */
-    private fun buildVariants(detector: YoloDetector, frame: Bitmap): List<AugVariant> {
-        val fw = frame.width
-        val fh = frame.height
-        val variants = ArrayList<AugVariant>(TTA_PASSES)
-
-        // 1) Original full upright frame.
-        variants.add(AugVariant(frame, false) { box -> detector.mapBoxToFrame(box, fw, fh) })
-
-        // 2) Center crop (80%) — maximum pixel resolution on the carton body.
-        val cw = max(1, (fw * CROP_FRACTION).toInt())
-        val ch = max(1, (fh * CROP_FRACTION).toInt())
-        val left = (fw - cw) / 2
-        val top = (fh - ch) / 2
-        val crop = Bitmap.createBitmap(frame, left, top, cw, ch)
-        variants.add(AugVariant(crop, true) { box ->
-            val b = detector.mapBoxToFrame(box, cw, ch)
-            floatArrayOf(b[0] + left, b[1] + top, b[2] + left, b[3] + top)
-        })
-
-        // 3) Horizontal flip — removes directional lighting / shadow bias.
-        val flipMatrix = Matrix().apply { preScale(-1f, 1f) }
-        val flip = Bitmap.createBitmap(frame, 0, 0, fw, fh, flipMatrix, true)
-        variants.add(AugVariant(flip, true) { box ->
-            val b = detector.mapBoxToFrame(box, fw, fh)
-            floatArrayOf(fw - b[2], b[1], fw - b[0], b[3])
-        })
-
-        return variants
     }
 
     /** Draws the given detections onto a copy of [frame]. Green = good, red = defect. */
@@ -525,64 +452,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Confirms detections for a single image from its [TTA_PASSES] passes.
-     * A label is accepted only when it is seen in at least [CONSENSUS_PASSES]
-     * passes at >= [VOTE_CONF] confidence. The highest-confidence confirmed
-     * box (already mapped to the frame) is kept for drawing.
-     */
-    private fun confirmAngle(
-        results: List<YoloResult>,
-        mapped: List<List<Detection>>
-    ): AngleVerdict {
-        fun confirm(label: String): Detection? {
-            var votes = 0
-            var best: Detection? = null
-            for (i in results.indices) {
-                val detections = results[i].detections
-                var bestIndex = -1
-                var bestConf = 0f
-                for (k in detections.indices) {
-                    val d = detections[k]
-                    if (d.label == label && d.confidence >= VOTE_CONF && d.confidence > bestConf) {
-                        bestConf = d.confidence
-                        bestIndex = k
-                    }
-                }
-                if (bestIndex >= 0) {
-                    votes++
-                    val candidate = mapped[i][bestIndex]
-                    if (best == null || candidate.confidence > best.confidence) best = candidate
-                }
-            }
-            return if (votes >= CONSENSUS_PASSES) best else null
-        }
-
-        return AngleVerdict(
-            good = confirm("good"),
-            hole = confirm("hole"),
-            deformed = confirm("deformed"),
-            noStraw = confirm("no_straw")
-        )
-    }
-
-    /**
-     * Builds the final report directly from the exact confirmed boxes drawn on
-     * the 3 thumbnails, so the report always matches the images 100%:
-     *  - any image with a confirmed `hole`     -> include `hole`
-     *  - any image with a confirmed `deformed` -> include `deformed`
-     *  - no image with a confirmed `good` AND >= 2 images confirm `no_straw`
+     * Builds the final report directly from the exact boxes drawn on the 3
+     * thumbnails, so the report always matches the images 100%:
+     *  - any image with a `hole`     -> include `hole`
+     *  - any image with a `deformed` -> include `deformed`
+     *  - no image with a `good` AND >= 2 images with `no_straw`
      *    -> include `no_straw`
-     *  - no confirmed defect                   -> `good` (PASS)
+     *  - otherwise                   -> `good` (PASS)
      * Multiple defects are combined with " + ".
      */
-    private fun buildReport(verdicts: List<AngleVerdict>): InspectionReport {
+    private fun buildReport(perImage: List<List<Detection>>): InspectionReport {
         val labels = LinkedHashSet<String>()
 
-        if (verdicts.any { it.hole != null }) labels.add("hole")
-        if (verdicts.any { it.deformed != null }) labels.add("deformed")
+        if (perImage.any { image -> image.any { it.label == "hole" } }) labels.add("hole")
+        if (perImage.any { image -> image.any { it.label == "deformed" } }) labels.add("deformed")
 
-        val goodSeen = verdicts.any { it.good != null }
-        val noStrawImages = verdicts.count { it.noStraw != null }
+        val goodSeen = perImage.any { image -> image.any { it.label == "good" } }
+        val noStrawImages = perImage.count { image -> image.any { it.label == "no_straw" } }
         if (!goodSeen && noStrawImages >= NO_STRAW_MIN_IMAGES) labels.add("no_straw")
 
         if (labels.isEmpty()) labels.add("good")
