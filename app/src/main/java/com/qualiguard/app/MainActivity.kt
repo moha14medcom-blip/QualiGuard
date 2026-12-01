@@ -364,11 +364,10 @@ class MainActivity : AppCompatActivity() {
             val annotatedList = mutableListOf<Bitmap>()
             val confirmedDefects = mutableSetOf<String>()
             var goodSeenCount = 0
-            var noStrawCount = 0
 
             for (frame in capturedFrames) {
                 val detections = try {
-                    detector.detect(frame, confThreshold = 0.45f)
+                    detector.detect(frame, confThreshold = 0.20f)
                 } catch (t: Throwable) {
                     emptyList()
                 }
@@ -402,14 +401,14 @@ class MainActivity : AppCompatActivity() {
                     if (det.label == "hole") confirmedDefects.add("hole (ثقب)")
                     if (det.label == "deformed") confirmedDefects.add("deformed (تشوه)")
                     if (det.label == "good") goodSeenCount++
-                    if (det.label == "no_straw") noStrawCount++
                 }
                 annotatedList.add(mutableBmp)
                 frame.recycle()
             }
             capturedFrames.clear()
 
-            if (goodSeenCount == 0 && noStrawCount >= 2) {
+            // Straw is visible from only one side: any "good" means straw present.
+            if (goodSeenCount == 0) {
                 confirmedDefects.add("no_straw (بدون شفاطة)")
             }
 
