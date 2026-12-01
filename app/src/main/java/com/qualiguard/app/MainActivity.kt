@@ -69,7 +69,14 @@ class MainActivity : AppCompatActivity() {
         img1 = findViewById(R.id.img1)
         img2 = findViewById(R.id.img2)
 
-        yoloDetector = YoloDetector(this)
+        try {
+            yoloDetector = YoloDetector(this)
+        } catch (e: Exception) {
+            btnStart.isEnabled = false
+            tvCountdown.visibility = View.VISIBLE
+            tvCountdown.setTextColor(Color.RED)
+            tvCountdown.text = "خطأ في الموديل: " + e.message
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
@@ -251,4 +258,5 @@ tvStructureResult.text = "التصنيف: ${confirmedDefects.joinToString(" + ")
 }
 }
 }
+
 
