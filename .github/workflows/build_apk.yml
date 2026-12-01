@@ -1,4 +1,4 @@
-name: Build Android APK
+﻿name: Build Android APK
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -13,8 +13,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.4'
+          cache-disabled: true
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
