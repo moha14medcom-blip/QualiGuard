@@ -8,8 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.AudioManager
@@ -51,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etDelay1: EditText
     private lateinit var etDelay2: EditText
     private lateinit var etDelay3: EditText
+    private lateinit var etApiKey: EditText
     private lateinit var btnStart: Button
     private lateinit var btnTorch: Button
     private lateinit var btnReset: Button
@@ -81,14 +80,14 @@ class MainActivity : AppCompatActivity() {
         const val KEY_T1 = "t1"
         const val KEY_T2 = "t2"
         const val KEY_T3 = "t3"
+        const val KEY_GEMINI = "gemini_key"
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1280
-        const val JPEG_QUALITY = 98
+        const val JPEG_QUALITY = 95
         const val MIN_CONFIDENCE = 0.25f
-        const val GOOD_CONF = 0.45f
-        const val CONTRAST_BOOST = 1.35f
+        const val ROBO_CONF = 0.65f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         etDelay1 = findViewById(R.id.etDelay1)
         etDelay2 = findViewById(R.id.etDelay2)
         etDelay3 = findViewById(R.id.etDelay3)
+        etApiKey = findViewById(R.id.etGeminiKey)
         btnStart = findViewById(R.id.btnStart)
         btnTorch = findViewById(R.id.btnTorch)
         btnReset = findViewById(R.id.btnReset)
@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
         etDelay1.setText(prefs.getInt(KEY_T1, 4).toString())
         etDelay2.setText(prefs.getInt(KEY_T2, 6).toString())
         etDelay3.setText(prefs.getInt(KEY_T3, 9).toString())
+        etApiKey.setText(prefs.getString(KEY_GEMINI, "").orEmpty())
     }
 
     private fun saveDelays() {
@@ -160,6 +161,7 @@ class MainActivity : AppCompatActivity() {
             .putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 4)
             .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 6)
             .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 9)
+            .putString(KEY_GEMINI, etApiKey.text.toString().trim())
             .apply()
     }
 
@@ -274,8 +276,8 @@ class MainActivity : AppCompatActivity() {
                     takePhoto {
                         runStepTimer(3, d3) {
                             takePhoto {
-                                tvCountdown.text = "Analyzing 3 Angles via Roboflow AI..."
-                                analyzeViaRoboflow()
+                                tvCountdown.text = "Analyzing 3 Angles via Hybrid Dual-AI..."
+                                analyzeHybrid()
                             }
                         }
                     }
@@ -343,81 +345,90 @@ class MainActivity : AppCompatActivity() {
 
     // --------------------------------------------------------------- analysis
 
-    private fun analyzeViaRoboflow() {
+    private fun analyzeHybrid() {
         executor.execute {
             if (capturedFrames.isEmpty()) {
                 finishOnUi(
                     "CARTON NOT DETECTED",
-                    "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
+                    "Unable to capture any image. Please reposition and retry.",
                     R.drawable.bg_badge_carton,
                     mutableListOf()
                 )
                 return@execute
             }
 
-            val annotatedList = mutableListOf<Bitmap>()
+            // One high-res upright frame per angle (longest side 1280px, JPEG 95).
+            val frames = mutableListOf<Bitmap>()
+            val jpegList = mutableListOf<ByteArray>()
+            for (frame in capturedFrames) {
+                val scaled = resizeForUpload(frame)
+                frames.add(scaled)
+                jpegList.add(scaled.toJpegBytes())
+                if (scaled !== frame) frame.recycle()
+            }
+            capturedFrames.clear()
+
             val networkFailed = AtomicBoolean(false)
-            var cartonDetected = false
-            var holeSeen = false
-            var deformedSeen = false
-            var goodInA1 = false
-            var goodInA3 = false
+            val geminiFailed = AtomicBoolean(false)
+
+            // Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
+            val roboFutures = frames.map { bmp ->
+                val bytes = bmp.toJpegBytes()
+                pool.submit(Callable<List<Prediction>> {
+                    try {
+                        RoboflowClient.detect(bytes)
+                    } catch (t: Throwable) {
+                        networkFailed.set(true)
+                        emptyList()
+                    }
+                })
+            }
+
+            // Stage 2 (Gemini): single multi-angle vision request, parallel to Stage 1.
+            val geminiApiKey = prefs.getString(KEY_GEMINI, "").orEmpty().trim()
+            val geminiFuture = pool.submit(Callable<GeminiVerdict?> {
+                try {
+                    if (geminiApiKey.isBlank()) {
+                        geminiFailed.set(true)
+                        null
+                    } else {
+                        GeminiClient.inspect(jpegList, geminiApiKey)
+                    }
+                } catch (t: Throwable) {
+                    geminiFailed.set(true)
+                    null
+                }
+            })
+
+            // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
+            val annotatedList = mutableListOf<Bitmap>()
             val debugParts = mutableListOf<String>()
+            var roboAny = false
+            var roboHoleHigh = false
+            var roboDeformedHigh = false
 
-            for ((index, frame) in capturedFrames.withIndex()) {
-                val base = resizeForUpload(frame)
-                val enhanced = applyContrast(base, CONTRAST_BOOST)
+            for ((index, future) in roboFutures.withIndex()) {
+                val preds = try { future.get() } catch (t: Throwable) { emptyList<Prediction>() }
 
-                val baseBytes = base.toJpegBytes()
-                val enhancedBytes = enhanced.toJpegBytes()
-
-                // 2 high-res passes per angle, sent in parallel (6 cloud calls per carton).
-                val task1: Callable<List<Prediction>> = Callable {
-                    try {
-                        RoboflowClient.detect(baseBytes)
-                    } catch (t: Throwable) {
-                        networkFailed.set(true)
-                        emptyList()
-                    }
-                }
-                val task2: Callable<List<Prediction>> = Callable {
-                    try {
-                        RoboflowClient.detect(enhancedBytes)
-                    } catch (t: Throwable) {
-                        networkFailed.set(true)
-                        emptyList()
-                    }
-                }
-                val f1 = pool.submit(task1)
-                val f2 = pool.submit(task2)
-                val p1 = try { f1.get() } catch (t: Throwable) { emptyList<Prediction>() }
-                val p2 = try { f2.get() } catch (t: Throwable) { emptyList<Prediction>() }
-                val raw = p1 + p2
-
-                if (raw.any { it.confidence >= MIN_CONFIDENCE }) cartonDetected = true
-
-                // Raw debug line: exact classes & confidences returned by the API.
-                val rawText = if (raw.isEmpty()) {
+                val rawText = if (preds.isEmpty()) {
                     "none"
                 } else {
-                    raw.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
+                    preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
                 }
                 debugParts.add("A${index + 1}: $rawText")
 
-                for (p in raw) {
-                    when (p.label.lowercase(Locale.US)) {
-                        "hole" -> if (p.confidence >= MIN_CONFIDENCE) holeSeen = true
-                        "deformed" -> if (p.confidence >= MIN_CONFIDENCE) deformedSeen = true
-                        // Straw is judged from Angle 1 (index 0) and Angle 3 (index 2) only.
-                        "good" -> if (p.confidence >= GOOD_CONF) {
-                            if (index == 0) goodInA1 = true
-                            if (index == 2) goodInA3 = true
+                for (p in preds) {
+                    if (p.confidence >= MIN_CONFIDENCE) roboAny = true
+                    if (p.confidence >= ROBO_CONF) {
+                        when (p.label.lowercase(Locale.US)) {
+                            "hole" -> roboHoleHigh = true
+                            "deformed" -> roboDeformedHigh = true
                         }
                     }
                 }
 
                 // Draw valid boxes (>= 0.25): Green = good, Red = any defect.
-                val mutable = base.copy(Bitmap.Config.ARGB_8888, true)
+                val mutable = frames[index].copy(Bitmap.Config.ARGB_8888, true)
                 val canvas = Canvas(mutable)
                 val boxPaint = Paint().apply {
                     style = Paint.Style.STROKE
@@ -427,8 +438,7 @@ class MainActivity : AppCompatActivity() {
                     textSize = 30f
                     isFakeBoldText = true
                 }
-
-                for (p in raw) {
+                for (p in preds) {
                     if (p.confidence < MIN_CONFIDENCE) continue
                     val isGood = p.label.equals("good", ignoreCase = true)
                     val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
@@ -448,45 +458,47 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 annotatedList.add(mutable)
-
-                enhanced.recycle()
-                if (base !== frame) base.recycle()
-                frame.recycle()
             }
-            capturedFrames.clear()
 
+            // ---- Stage 2: collect the Gemini verdict.
+            val gemini = try { geminiFuture.get() } catch (t: Throwable) { geminiFailed.set(true); null }
+            gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
             val debugLine = debugParts.joinToString(" | ")
 
-            if (!cartonDetected) {
-                if (networkFailed.get()) {
-                    finishOnUi(
-                        "CONNECTION ERROR",
-                        "Could not reach the detection server. Check your internet connection and tap Start to retry.",
-                        R.drawable.bg_badge_carton,
-                        annotatedList,
-                        debugLine
-                    )
-                } else {
-                    finishOnUi(
-                        "CARTON NOT DETECTED",
-                        "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
-                        R.drawable.bg_badge_carton,
-                        annotatedList,
-                        debugLine
-                    )
-                }
+            frames.forEach { it.recycle() }
+
+            // Both engines unreachable and nothing localized -> connection error.
+            if (gemini == null && !roboAny && (networkFailed.get() || geminiFailed.get())) {
+                finishOnUi(
+                    "CONNECTION ERROR",
+                    "Could not reach the detection server. Check your internet connection and tap Start to retry.",
+                    R.drawable.bg_badge_carton,
+                    annotatedList,
+                    debugLine
+                )
+                return@execute
+            }
+
+            // Carton not detected: Gemini says absent AND Roboflow localized nothing.
+            val cartonPresent = gemini?.cartonPresent ?: roboAny
+            if (!cartonPresent && !roboAny) {
+                finishOnUi(
+                    "CARTON NOT DETECTED",
+                    "Unable to detect milk carton in any of the 3 angles. Please reposition and retry.",
+                    R.drawable.bg_badge_carton,
+                    annotatedList,
+                    debugLine
+                )
                 return@execute
             }
 
             // Strict mutual exclusion: defects NEVER mix with good.
             val detected = LinkedHashSet<String>()
-            if (holeSeen) detected.add("hole")
-            if (deformedSeen) detected.add("deformed")
-            // Angle 1 & 3 straw rule: good in either A1 or A3 => straw present.
-            if (!(goodInA1 || goodInA3)) detected.add("no_straw")
+            if (gemini?.deformed == true || roboDeformedHigh) detected.add("deformed")
+            if (gemini?.hole == true || roboHoleHigh) detected.add("hole")
+            if (gemini?.noStraw == true) detected.add("no_straw")
 
-            val isPass = detected.isEmpty()
-            if (isPass) {
+            if (detected.isEmpty()) {
                 finishOnUi("PASS", "Classification: good", R.drawable.bg_badge_pass, annotatedList, debugLine)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
@@ -495,13 +507,10 @@ class MainActivity : AppCompatActivity() {
                     vibrate(180)
                 }
             } else {
-                finishOnUi(
-                    "REJECT",
-                    "Classification: ${detected.joinToString(" + ")}",
-                    R.drawable.bg_badge_reject,
-                    annotatedList,
-                    debugLine
-                )
+                val reason = gemini?.reason.orEmpty().trim()
+                val classification = "Classification: ${detected.joinToString(" + ")}"
+                val details = if (reason.isBlank()) classification else "$classification\n$reason"
+                finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
                     updateSessionCounter()
@@ -546,24 +555,6 @@ class MainActivity : AppCompatActivity() {
         val out = ByteArrayOutputStream()
         compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
         return out.toByteArray()
-    }
-
-    /** Returns a contrast-boosted copy so subtle dents/creases stand out to RF-DETR. */
-    private fun applyContrast(src: Bitmap, contrast: Float): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val offset = (-0.5f * contrast + 0.5f) * 255f
-        val matrix = ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, offset,
-                0f, contrast, 0f, 0f, offset,
-                0f, 0f, contrast, 0f, offset,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
-        canvas.drawBitmap(src, 0f, 0f, paint)
-        return out
     }
 
     override fun onDestroy() {
