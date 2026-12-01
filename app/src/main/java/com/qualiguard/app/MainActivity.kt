@@ -17,6 +17,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -26,8 +27,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -35,8 +34,7 @@ import kotlin.math.max
 /** Final, unified inspection verdict shown in the report card. */
 data class InspectionReport(
     val pass: Boolean,
-    val classification: String,
-    val dateStatus: String
+    val classification: String
 )
 
 class MainActivity : AppCompatActivity() {
@@ -46,7 +44,10 @@ class MainActivity : AppCompatActivity() {
         const val CAMERA_PERMISSION_REQUEST = 1001
         const val SHOTS = 3
         const val MAX_FRAME_DIMENSION = 1600
-        val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+        /** Smart 3-angle voting confidence gates. */
+        const val HOLE_MIN_CONF = 0.45f
+        const val DEFORMED_MIN_CONF = 0.50f
     }
 
     // ---- Views ------------------------------------------------------------
@@ -58,18 +59,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvBadge: TextView
     private lateinit var tvClassification: TextView
-    private lateinit var tvExpiry: TextView
 
     // ---- Camera -----------------------------------------------------------
     private var imageCapture: ImageCapture? = null
+    private var camera: Camera? = null
 
     // ---- Engine / threading ----------------------------------------------
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var countDown: CountDownTimer? = null
     private var yolo: YoloDetector? = null
-    private var dateVerifier: DateVerifier? = null
-    private var enginesReady = false
+    private var engineReady = false
 
     // ---- State ------------------------------------------------------------
     private var running = false
@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         btnStart.setOnClickListener { onStartClicked() }
 
         setStatus("Loading AI model... (جاري تحميل النموذج)")
-        loadEngines()
+        loadEngine()
 
         if (hasCameraPermission()) {
             startCamera()
@@ -102,7 +102,6 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvBadge = findViewById(R.id.tvBadge)
         tvClassification = findViewById(R.id.tvClassification)
-        tvExpiry = findViewById(R.id.tvExpiry)
     }
 
     // ------------------------------------------------------------ permissions
@@ -151,13 +150,15 @@ class MainActivity : AppCompatActivity() {
                     .build()
 
                 provider.unbindAll()
-                provider.bindToLifecycle(
+                val bound = provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     capture
                 )
                 imageCapture = capture
+                camera = bound
+                applyWideAngleAndFlash(bound)
             } catch (t: Throwable) {
                 Log.e(TAG, "Camera start failed", t)
                 toast("Camera failed to start: ${t.message}")
@@ -165,16 +166,39 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    // ------------------------------------------------------------------ engines
+    /**
+     * Pushes the lens to its widest field of view (maximum zoom-out) so the
+     * whole carton fits, and keeps the torch on continuously for bright,
+     * evenly-lit defect detection.
+     */
+    private fun applyWideAngleAndFlash(bound: Camera) {
+        val control = bound.cameraControl
+        try {
+            val minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
+            control.setZoomRatio(minZoom)
+        } catch (t: Throwable) {
+            Log.w(TAG, "setZoomRatio failed, falling back to setLinearZoom", t)
+            try {
+                control.setLinearZoom(0.0f)
+            } catch (inner: Throwable) {
+                Log.w(TAG, "setLinearZoom failed", inner)
+            }
+        }
+        try {
+            control.enableTorch(true)
+        } catch (t: Throwable) {
+            Log.w(TAG, "enableTorch failed", t)
+        }
+    }
 
-    private fun loadEngines() {
+    // ------------------------------------------------------------------ engine
+
+    private fun loadEngine() {
         analysisExecutor.execute {
             try {
                 val detector = YoloDetector(applicationContext)
-                val verifier = DateVerifier()
                 yolo = detector
-                dateVerifier = verifier
-                enginesReady = true
+                engineReady = true
                 mainHandler.post {
                     if (!running) setStatus(getString(R.string.status_idle))
                 }
@@ -191,7 +215,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onStartClicked() {
         if (running) return
-        if (!enginesReady) {
+        if (!engineReady) {
             toast("AI model is still loading, please wait...")
             return
         }
@@ -292,6 +316,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Decodes the JPEG and rotates it by the captured frame's rotation so the
+     * carton is always upright (portrait) before it reaches YOLO.
+     */
     private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
         val buffer = image.planes[0].buffer
         val bytes = ByteArray(buffer.remaining())
@@ -338,23 +366,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun runAnalysis(frames: List<Bitmap>) {
         val detector = yolo
-        val verifier = dateVerifier
-        if (detector == null || verifier == null) {
+        if (detector == null) {
             mainHandler.post { finishWithFailure("AI engine unavailable (المحرك غير متاح)") }
             return
         }
 
         try {
             val yoloResults = ArrayList<YoloResult>(SHOTS)
-            val allDates = ArrayList<LocalDate>()
-
             for (i in 0 until SHOTS) {
-                val frame = frames[i]
-                yoloResults.add(detector.detect(frame))
-                allDates.addAll(verifier.scan(frame))
+                yoloResults.add(detector.detect(frames[i]))
             }
 
-            val report = buildReport(yoloResults, allDates)
+            val report = buildReport(yoloResults)
             mainHandler.post { renderReport(report) }
         } catch (t: Throwable) {
             Log.e(TAG, "Analysis failed", t)
@@ -362,57 +385,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildReport(
-        yoloResults: List<YoloResult>,
-        allDates: List<LocalDate>
-    ): InspectionReport {
-        // ---- 3-angle structural voting ------------------------------------
-        val hasHole = yoloResults.any { it.has("hole") }
-        val hasDeformed = yoloResults.any { it.has("deformed") }
+    /**
+     * Smart 3-angle voting:
+     *  - "hole"     : flagged if seen in ANY shot (conf >= 0.45).
+     *  - "deformed" : flagged if seen in ANY shot (conf >= 0.50).
+     *  - "no_straw" : flagged ONLY if seen in ALL 3 shots AND "good" never seen.
+     *  - otherwise  : "good".
+     * Multiple flags are combined with " + ".
+     */
+    private fun buildReport(yoloResults: List<YoloResult>): InspectionReport {
+        val hasHole = yoloResults.any { it.has("hole", HOLE_MIN_CONF) }
+        val hasDeformed = yoloResults.any { it.has("deformed", DEFORMED_MIN_CONF) }
         val noStrawEveryShot = yoloResults.all { it.has("no_straw") }
         val goodSeenAnyShot = yoloResults.any { it.has("good") }
 
-        // Combine every defect class that voted REJECT with " + "; otherwise good.
         val labels = LinkedHashSet<String>()
         if (hasDeformed) labels.add("deformed")
         if (hasHole) labels.add("hole")
-        if (labels.isEmpty() && (noStrawEveryShot || !goodSeenAnyShot)) labels.add("no_straw")
+        if (noStrawEveryShot && !goodSeenAnyShot) labels.add("no_straw")
         if (labels.isEmpty()) labels.add("good")
+
         val classification = labels.joinToString(" + ")
-
-        // ---- expiry date validation ---------------------------------------
-        var dateOk = true
-        val dateStatus: String
-        if (allDates.isEmpty()) {
-            dateOk = false
-            dateStatus = getString(R.string.date_unreadable)
-        } else {
-            val expiry = latest(allDates)!!
-            val today = LocalDate.now()
-            if (expiry.isBefore(today)) {
-                dateOk = false
-                dateStatus = getString(R.string.date_prefix_expired) +
-                    " — " + expiry.format(DISPLAY_DATE)
-            } else {
-                dateStatus = getString(R.string.date_prefix_valid) +
-                    " — " + expiry.format(DISPLAY_DATE)
-            }
-        }
-
-        return InspectionReport(
-            pass = classification == "good" && dateOk,
-            classification = classification,
-            dateStatus = dateStatus
-        )
-    }
-
-    private fun latest(dates: List<LocalDate>): LocalDate? {
-        var best: LocalDate? = null
-        for (date in dates) {
-            val current = best
-            if (current == null || date.isAfter(current)) best = date
-        }
-        return best
+        return InspectionReport(pass = classification == "good", classification = classification)
     }
 
     // ----------------------------------------------------------------- render
@@ -430,7 +424,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvClassification.text = report.classification
-        tvExpiry.text = report.dateStatus
 
         setStatus(
             if (report.pass) getString(R.string.status_pass)
@@ -442,7 +435,6 @@ class MainActivity : AppCompatActivity() {
         tvBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
         tvBadge.text = getString(R.string.badge_ready)
         tvClassification.text = getString(R.string.placeholder)
-        tvExpiry.text = getString(R.string.placeholder)
     }
 
     private fun finishWithFailure(reason: String) {
@@ -451,7 +443,6 @@ class MainActivity : AppCompatActivity() {
         tvBadge.setBackgroundResource(R.drawable.bg_badge_reject)
         tvBadge.text = getString(R.string.verdict_reject)
         tvClassification.text = reason
-        tvExpiry.text = getString(R.string.placeholder)
         setStatus(getString(R.string.status_reject))
     }
 
@@ -474,7 +465,6 @@ class MainActivity : AppCompatActivity() {
             shots[i] = null
         }
         yolo?.close()
-        dateVerifier?.close()
         analysisExecutor.shutdown()
         super.onDestroy()
     }

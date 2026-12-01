@@ -161,15 +161,6 @@
                 android:id="@+id/tvClassification"
                 style="@style/QgFieldValue"
                 android:text="@string/placeholder" />
-
-            <TextView
-                style="@style/QgFieldLabel"
-                android:text="@string/label_expiry" />
-
-            <TextView
-                android:id="@+id/tvExpiry"
-                style="@style/QgFieldValue"
-                android:text="@string/placeholder" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

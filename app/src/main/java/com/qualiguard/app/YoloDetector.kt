@@ -37,7 +37,9 @@ data class Detection(
 data class YoloResult(val detections: List<Detection>) {
     val top: Detection? get() = detections.firstOrNull()
 
-    fun has(label: String): Boolean = detections.any { it.label == label }
+    /** True when a detection of [label] with at least [minConfidence] exists. */
+    fun has(label: String, minConfidence: Float = 0f): Boolean =
+        detections.any { it.label == label && it.confidence >= minConfidence }
 }
 
 /**
@@ -58,7 +60,7 @@ class YoloDetector(context: Context) {
     companion object {
         private const val TAG = "QualiGuard/Yolo"
         const val MODEL_FILE = "best_w8a32.tflite"
-        const val CONF_THRESHOLD = 0.50f
+        const val CONF_THRESHOLD = 0.45f
         const val IOU_THRESHOLD = 0.45f
         const val MAX_DETECTIONS = 100
 
@@ -93,7 +95,10 @@ class YoloDetector(context: Context) {
 
     init {
         val model = loadModel(context, MODEL_FILE)
-        interpreter = Interpreter(model, Interpreter.Options().setNumThreads(4))
+        interpreter = Interpreter(
+            model,
+            Interpreter.Options().setNumThreads(Runtime.getRuntime().availableProcessors())
+        )
 
         inputShape = interpreter.getInputTensor(0).shape()
         outputShape = interpreter.getOutputTensor(0).shape()
