@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>QualiGuard AI - لوحة مراقبة المصنع الذكية</title>
+    <style>
+        body { font-family: Tahoma, Arial, sans-serif; background: #090d16; color: #f8fafc; margin: 20px; }
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
+        .card { background: #131c31; padding: 18px; border-radius: 10px; border: 1px solid #263554; text-align: center; }
+        .ai-box { background: #172042; border: 2px solid #3b82f6; padding: 20px; border-radius: 10px; margin-bottom: 20px; text-align: right; }
+        .pass { color: #22c55e; } .reject { color: #ef4444; }
+        .bar-wrap { margin: 12px 0; text-align: right; }
+        .bar-bg { background: #1e293b; border-radius: 6px; height: 22px; width: 100%; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.4s; }
+    </style>
+</head>
+<body>
+    <h1>لوحة مراقبة الجودة وتحليل أعطال المصنع (QualiGuard AI)</h1>
+
+    <div class="grid">
+        <div class="card"><h4>إجمالي العبوات</h4><h2 id="total">0</h2></div>
+        <div class="card"><h4>سليمة (PASS)</h4><h2 id="pass" class="pass">0</h2></div>
+        <div class="card"><h4>مرفوضة (REJECT)</h4><h2 id="reject" class="reject">0</h2></div>
+        <div class="card"><h4>كفاءة خط الإنتاج</h4><h2 id="rate">0%</h2></div>
+    </div>
+
+    <div class="ai-box">
+        <h3>تحليل الذكاء الاصطناعي لتوقع سبب المشكلة في المصنع واقتراحات الصيانة:</h3>
+        <p id="factoryCause">في انتظار استقبال نتائج الفحص من الموبايل...</p>
+        <p id="factorySolution" style="color: #93c5fd; font-weight: bold;"></p>
+    </div>
+
+    <div class="card">
+        <h3>إحصائيات العيوب المكتشفة في خط الإنتاج</h3>
+        <div class="bar-wrap">
+            <div>بدون شفاطة (no_straw): <span id="cntStraw">0</span></div>
+            <div class="bar-bg"><div id="barStraw" class="bar-fill" style="width:0%; background:#f59e0b;"></div></div>
+        </div>
+        <div class="bar-wrap">
+            <div>تشوه العبوة (deformed): <span id="cntDeform">0</span></div>
+            <div class="bar-bg"><div id="barDeform" class="bar-fill" style="width:0%; background:#ef4444;"></div></div>
+        </div>
+        <div class="bar-wrap">
+            <div>ثقب / تسريب (hole): <span id="cntHole">0</span></div>
+            <div class="bar-bg"><div id="barHole" class="bar-fill" style="width:0%; background:#8b5cf6;"></div></div>
+        </div>
+    </div>
+
+    <script>
+        const DB_URL = "https://YOUR-PROJECT-ID.firebaseio.com/factory_logs.json";
+
+        async function updateDashboard() {
+            try {
+                const res = await fetch(DB_URL);
+                const data = await res.json();
+                if (!data) return;
+
+                const logs = Object.values(data);
+                const total = logs.length;
+                const pass = logs.filter(x => x.status === "PASS").length;
+                const reject = logs.filter(x => x.status === "REJECT").length;
+
+                document.getElementById("total").innerText = total;
+                document.getElementById("pass").innerText = pass;
+                document.getElementById("reject").innerText = reject;
+                document.getElementById("rate").innerText = total ? Math.round((pass / total) * 100) + "%" : "0%";
+
+                analyzeRootCause(logs);
+                updateBars(logs);
+            } catch (e) {}
+        }
+
+        function analyzeRootCause(logs) {
+            const recent = logs.slice(-15);
+            let noStraw = 0, deformed = 0, hole = 0;
+
+            recent.forEach(item => {
+                const txt = (item.details || "").toLowerCase();
+                if (txt.includes("no_straw")) noStraw++;
+                if (txt.includes("deformed")) deformed++;
+                if (txt.includes("hole")) hole++;
+            });
+
+            const cause = document.getElementById("factoryCause");
+            const sol = document.getElementById("factorySolution");
+
+            if (noStraw >= 3) {
+                cause.innerText = "⚠️ توقع المشكلة: تكرار عيب (بدون شفاطة - no_straw) في آخر 15 عبوة. السبب المحتمل: نفاد مخزن الشفاطات أو عدم تزامن ذراع اللصق الحراري.";
+                sol.innerText = "💡 الاقتراح للمصنع: تزويد وحدة التغذية بالشفاطات فوراً وضبط حساس التوقيت قبل محطة اللصق.";
+            } else if (deformed >= 3) {
+                cause.innerText = "⚠️ توقع المشكلة: تكرار تشوه العبوات (deformed). السبب المحتمل: ضغط ميكانيكي زائد في درافيل السير أو حرارة تشكيل مرتفعة.";
+                sol.innerText = "💡 الاقتراح للمصنع: تقليل ضغط مكبس التشكيل وفحص محاذاة حواجز السير الناقل.";
+            } else if (hole >= 3) {
+                cause.innerText = "⚠️ توقع المشكلة: اكتشاف ثقوب/تسريب متكرر (hole). السبب المحتمل: ضعف في فكوك اللحام الحراري أو احتكاك بحافة حادة على السير.";
+                sol.innerText = "💡 الاقتراح للمصنع: فحص درجة حرارة سخان اللحام وتنظيف فكوك الكبس ومسار السير.";
+            } else {
+                cause.innerText = "✅ خط الإنتاج يعمل بكفاءة مستقرة ولا توجد أعطال متكررة.";
+                sol.innerText = "💡 الاقتراح للمصنع: الاستمرار على إعدادات التشغيل الحالية.";
+            }
+        }
+
+        function updateBars(logs) {
+            const total = Math.max(logs.length, 1);
+            const noStraw = logs.filter(x => (x.details || "").toLowerCase().includes("no_straw")).length;
+            const deformed = logs.filter(x => (x.details || "").toLowerCase().includes("deformed")).length;
+            const hole = logs.filter(x => (x.details || "").toLowerCase().includes("hole")).length;
+
+            document.getElementById("cntStraw").innerText = noStraw;
+            document.getElementById("cntDeform").innerText = deformed;
+            document.getElementById("cntHole").innerText = hole;
+
+            document.getElementById("barStraw").style.width = Math.round((noStraw / total) * 100) + "%";
+            document.getElementById("barDeform").style.width = Math.round((deformed / total) * 100) + "%";
+            document.getElementById("barHole").style.width = Math.round((hole / total) * 100) + "%";
+        }
+
+        setInterval(updateDashboard, 3000);
+    </script>
+</body>
+</html>
