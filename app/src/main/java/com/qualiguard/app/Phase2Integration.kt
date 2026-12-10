@@ -38,6 +38,8 @@ object Phase2Integration {
                 tag = "qg_stm32_status"
                 text = "STM32: Waiting USB..."; setTextColor(Color.YELLOW); textSize = 11f; gravity = Gravity.CENTER
                 setPadding(6, 0, 6, 0)
+                contentDescription = "STM32 USB status. Tap to scan or request USB permission."
+                setOnClickListener { bridge?.scan() }
             }
             rxLine = TextView(activity).apply {
                 tag = "qg_stm32_rx"
@@ -70,6 +72,8 @@ object Phase2Integration {
         } else {
             statusBadge = root.findViewWithTag("qg_stm32_status")
             rxLine = root.findViewWithTag("qg_stm32_rx")
+            statusBadge?.setOnClickListener { bridge?.scan() }
+            statusBadge?.contentDescription = "STM32 USB status. Tap to scan or request USB permission."
         }
         bridge = Stm32Bridge(
             activity.applicationContext,

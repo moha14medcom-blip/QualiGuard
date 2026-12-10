@@ -8,7 +8,11 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.Ch34xSerialDriver
+import com.hoho.android.usbserial.driver.ProbeTable
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
@@ -29,10 +33,21 @@ class Stm32Bridge(
         private const val STATUS_CONNECTED = "STM32: Connected"
     }
 
+    private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val defaultProber = UsbSerialProber.getDefaultProber()
+    private val ch340Prober = UsbSerialProber(ProbeTable().apply {
+        // CH340/CH341 variants commonly report these product IDs under vendor 0x1A86.
+        addProduct(0x1A86, 0x7523, Ch34xSerialDriver::class.java)
+        addProduct(0x1A86, 0x5523, Ch34xSerialDriver::class.java)
+        addProduct(0x1A86, 0x7522, Ch34xSerialDriver::class.java)
+        addProduct(0x1A86, 0x7520, Ch34xSerialDriver::class.java)
+    })
     private var port: UsbSerialPort? = null
     private var manager: SerialInputOutputManager? = null
     private val buffer = StringBuilder()
     private val io = Executors.newSingleThreadExecutor()
+    private val pendingPermissionDeviceIds = mutableSetOf<Int>()
     private var receiverRegistered = false
 
     private val receiver = object : BroadcastReceiver() {
@@ -41,7 +56,8 @@ class Stm32Bridge(
                 ACTION_USB_PERMISSION -> {
                     @Suppress("DEPRECATION")
                     val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) {
+                    if (device != null) pendingPermissionDeviceIds.remove(device.deviceId)
+                    if (device != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && usbManager.hasPermission(device)) {
                         connect(device)
                     } else {
                         showStatus(STATUS_DENIED)
@@ -52,6 +68,7 @@ class Stm32Bridge(
                     @Suppress("DEPRECATION")
                     val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
                     if (device == null || device == port?.driver?.device) disconnect()
+                    if (device != null) pendingPermissionDeviceIds.remove(device.deviceId)
                     scanAndConnect()
                 }
             }
@@ -65,64 +82,59 @@ class Stm32Bridge(
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         try {
-            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else {
-                @Suppress("DEPRECATION")
-                context.registerReceiver(receiver, filter)
-            }
+            // System USB attach/detach broadcasts require an exported dynamic receiver.
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             receiverRegistered = true
-        } catch (_: Exception) {
-            // Scanning still works even if a duplicate receiver registration is attempted.
-        }
+        } catch (_: Exception) { }
         scanAndConnect()
     }
 
-    /** Rescan the USB host after returning to the foreground or receiving an attach event. */
+    /** Rescan the USB host after returning to the foreground or tapping the status badge. */
     fun scan() = scanAndConnect()
 
     private fun scanAndConnect() {
         showStatus(STATUS_WAITING)
-        val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
-        val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(usb).toMutableList()
-        if (drivers.isEmpty()) {
-            usb.deviceList.values.forEach { device ->
-                try {
-                    drivers.add(Ch34xSerialDriver(device))
-                } catch (_: Exception) {
-                    // Not a device supported by the CH34x driver.
-                }
+        val devices = usbManager.deviceList.values
+        for (device in devices) {
+            val driver = defaultProber.probeDevice(device) ?: ch340Prober.probeDevice(device) ?: continue
+            if (!usbManager.hasPermission(device)) {
+                requestPermission(device)
+                return
             }
+            connect(device, driver)
+            return
         }
-        val driver = drivers.firstOrNull() ?: return
-        requestPermission(driver.device)
     }
 
-    private fun driverFor(device: UsbDevice): UsbSerialDriver? {
-        val prober = UsbSerialProber.getDefaultProber()
-        return prober.probeDevice(device) ?: try {
-            Ch34xSerialDriver(device)
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun driverFor(device: UsbDevice): UsbSerialDriver? =
+        defaultProber.probeDevice(device) ?: ch340Prober.probeDevice(device)
 
     private fun requestPermission(device: UsbDevice) {
-        val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
-        if (usb.hasPermission(device)) {
+        if (usbManager.hasPermission(device)) {
             connect(device)
-        } else {
-            showStatus(STATUS_WAITING)
-            val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            usb.requestPermission(device, PendingIntent.getBroadcast(context, device.deviceId, intent, flags))
+            return
+        }
+        if (!pendingPermissionDeviceIds.add(device.deviceId)) return
+        showStatus(STATUS_WAITING)
+        val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        val pendingIntent = PendingIntent.getBroadcast(context, device.deviceId, intent, flags)
+        try {
+            usbManager.requestPermission(device, pendingIntent)
+        } catch (_: Exception) {
+            pendingPermissionDeviceIds.remove(device.deviceId)
+            showStatus(STATUS_DENIED)
         }
     }
 
-    @Synchronized private fun connect(device: UsbDevice) {
+    @Synchronized private fun connect(device: UsbDevice, knownDriver: UsbSerialDriver? = null) {
         try {
-            val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
-            val driver = driverFor(device) ?: run { showStatus(STATUS_WAITING); return }
-            val connection = usb.openDevice(device) ?: run { showStatus(STATUS_WAITING); return }
+            if (!usbManager.hasPermission(device)) {
+                requestPermission(device)
+                return
+            }
+            val driver = knownDriver ?: driverFor(device) ?: run { showStatus(STATUS_WAITING); return }
+            val connection = usbManager.openDevice(device) ?: run { showStatus(STATUS_WAITING); return }
             val serial = driver.ports.firstOrNull() ?: run { connection.close(); showStatus(STATUS_WAITING); return }
             manager?.stop()
             try { port?.close() } catch (_: Exception) { }
@@ -149,7 +161,7 @@ class Stm32Bridge(
     }
 
     private fun showStatus(status: String) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post { onStatus(status) }
+        mainHandler.post { onStatus(status) }
     }
 
     override fun onNewData(data: ByteArray) {
@@ -160,7 +172,7 @@ class Stm32Bridge(
                 val line = buffer.substring(0, delimiter).trim()
                 buffer.delete(0, delimiter + 1)
                 if (line.isEmpty()) continue
-                android.os.Handler(android.os.Looper.getMainLooper()).post { onLine(line) }
+                mainHandler.post { onLine(line) }
                 if (line.startsWith("START", ignoreCase = true)) {
                     val weight = Regex("^START:(.+)$", RegexOption.IGNORE_CASE)
                         .find(line)?.groupValues?.getOrNull(1)?.trim()?.toDoubleOrNull()
