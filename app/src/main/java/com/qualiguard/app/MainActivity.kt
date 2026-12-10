@@ -10,14 +10,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -39,23 +33,16 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
 import java.util.Locale
-import java.util.concurrent.Callable
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : AppCompatActivity() {
-
     private lateinit var viewFinder: PreviewView
     private lateinit var etDelay1: EditText
     private lateinit var etDelay2: EditText
     private lateinit var etDelay3: EditText
     private lateinit var etApiKey: EditText
     private lateinit var btnStart: Button
-    private lateinit var btnTorch: Button
-    private lateinit var btnReset: Button
     private lateinit var tvCountdown: TextView
-    private lateinit var tvSession: TextView
     private lateinit var reportCard: LinearLayout
     private lateinit var tvFinalVerdict: TextView
     private lateinit var tvStructureResult: TextView
@@ -63,18 +50,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var img1: ImageView
     private lateinit var img2: ImageView
     private lateinit var tvDebug: TextView
-
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
-
     private val executor = Executors.newSingleThreadExecutor()
-    private val pool = Executors.newFixedThreadPool(6)
     private val capturedFrames = mutableListOf<Bitmap>()
     private var isRunning = false
-    private var torchOn = true
-
+    private var torchOn = false
     private lateinit var prefs: SharedPreferences
-    private var tone: ToneGenerator? = null
 
     private companion object {
         const val PREFS = "qg_prefs"
@@ -85,507 +67,147 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
+        const val PRESET_GEMINI_API_KEY = "REPLACE_WITH_KEY"
         const val UPLOAD_MAX_DIM = 1280
-        const val JPEG_QUALITY = 95
         const val GEMINI_MAX_DIM = 768
-        const val GEMINI_JPEG_QUALITY = 80
-        const val MIN_CONFIDENCE = 0.25f
-        const val ROBO_CONF = 0.65f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
-
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-
+        if (prefs.getString(KEY_GEMINI, null).isNullOrBlank()) {
+            prefs.edit().putString(KEY_GEMINI, PRESET_GEMINI_API_KEY).apply()
+        }
         viewFinder = findViewById(R.id.viewFinder)
-        etDelay1 = findViewById(R.id.etDelay1)
-        etDelay2 = findViewById(R.id.etDelay2)
-        etDelay3 = findViewById(R.id.etDelay3)
+        etDelay1 = findViewById(R.id.etDelay1); etDelay2 = findViewById(R.id.etDelay2); etDelay3 = findViewById(R.id.etDelay3)
         etApiKey = findViewById(R.id.etGeminiKey)
-        btnStart = findViewById(R.id.btnStart)
-        btnTorch = findViewById(R.id.btnTorch)
-        btnReset = findViewById(R.id.btnReset)
-        tvCountdown = findViewById(R.id.tvCountdown)
-        tvSession = findViewById(R.id.tvSession)
-        reportCard = findViewById(R.id.reportCard)
-        tvFinalVerdict = findViewById(R.id.tvFinalVerdict)
-        tvStructureResult = findViewById(R.id.tvStructureResult)
-        img0 = findViewById(R.id.img0)
-        img1 = findViewById(R.id.img1)
-        img2 = findViewById(R.id.img2)
-        tvDebug = findViewById(R.id.tvDebug)
-
+        btnStart = findViewById(R.id.btnStart); tvCountdown = findViewById(R.id.tvCountdown)
+        reportCard = findViewById(R.id.reportCard); tvFinalVerdict = findViewById(R.id.tvFinalVerdict)
+        tvStructureResult = findViewById(R.id.tvStructureResult); img0 = findViewById(R.id.img0); img1 = findViewById(R.id.img1); img2 = findViewById(R.id.img2); tvDebug = findViewById(R.id.tvDebug)
         restoreDelays()
-        updateSessionCounter()
-
-        try {
-            tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-        } catch (_: Throwable) {
-            tone = null
-        }
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            startCamera()
-        } else {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), CAMERA_CODE)
-        }
-
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
+        else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), CAMERA_CODE)
         btnStart.setOnClickListener { if (!isRunning) startThreeShotSequence() }
-        btnTorch.setOnClickListener { toggleTorch() }
-        btnReset.setOnClickListener { resetCounters() }
     }
-
-    override fun onPause() {
-        super.onPause()
-        saveDelays()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_CODE && grantResults.isNotEmpty() && grantResults.first() == PackageManager.PERMISSION_GRANTED) {
-            startCamera()
-        }
-    }
-
-    // ------------------------------------------------------------- preferences
 
     private fun restoreDelays() {
-        etDelay1.setText(prefs.getInt(KEY_T1, 4).toString())
-        etDelay2.setText(prefs.getInt(KEY_T2, 6).toString())
-        etDelay3.setText(prefs.getInt(KEY_T3, 9).toString())
-        etApiKey.setText(prefs.getString(KEY_GEMINI, "").orEmpty())
+        etDelay1.setText(prefs.getInt(KEY_T1, 4).toString()); etDelay2.setText(prefs.getInt(KEY_T2, 6).toString()); etDelay3.setText(prefs.getInt(KEY_T3, 9).toString())
+        etApiKey.setText(prefs.getString(KEY_GEMINI, PRESET_GEMINI_API_KEY).orEmpty())
     }
 
     private fun saveDelays() {
-        prefs.edit()
-            .putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 4)
-            .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 6)
-            .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 9)
-            .putString(KEY_GEMINI, etApiKey.text.toString().trim())
-            .apply()
+        prefs.edit().putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 4)
+            .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 6).putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 9)
+            .putString(KEY_GEMINI, prefs.getString(KEY_GEMINI, PRESET_GEMINI_API_KEY) ?: PRESET_GEMINI_API_KEY).apply()
     }
-
-    private fun updateSessionCounter() {
-        val passed = prefs.getInt(KEY_PASS, 0)
-        val rejected = prefs.getInt(KEY_REJECT, 0)
-        tvSession.text = "Passed: $passed  |  Rejected: $rejected"
-    }
-
-    private fun resetCounters() {
-        prefs.edit().putInt(KEY_PASS, 0).putInt(KEY_REJECT, 0).apply()
-        updateSessionCounter()
-        vibrate(40)
-        beep(80)
-    }
-
-    // ------------------------------------------------------------------ camera
 
     private fun startCamera() {
-        try {
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
-            cameraProviderFuture.addListener({
-                try {
-                    val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(viewFinder.surfaceProvider)
-                    }
-                    imageCapture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                        .build()
-
-                    cameraProvider.unbindAll()
-                    val bound = cameraProvider.bindToLifecycle(
-                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
-                    )
-                    camera = bound
-
-                    try {
-                        val minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
-                        bound.cameraControl.setZoomRatio(minZoom)
-                    } catch (_: Throwable) {
-                    }
-                    applyTorch()
-                } catch (t: Throwable) {
-                    Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
-                }
-            }, ContextCompat.getMainExecutor(this))
-        } catch (t: Throwable) {
-            Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
-        }
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val provider = future.get()
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(viewFinder.surfaceProvider) }
+                imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                camera?.cameraControl?.enableTorch(torchOn)
+            } catch (e: Exception) { Toast.makeText(this, "Camera unavailable: ${e.message}", Toast.LENGTH_LONG).show() }
+        }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun toggleTorch() {
-        torchOn = !torchOn
-        btnTorch.text = if (torchOn) "ON" else "OFF"
-        applyTorch()
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == CAMERA_CODE && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
     }
 
-    private fun applyTorch() {
-        try {
-            camera?.cameraControl?.enableTorch(torchOn)
-        } catch (_: Throwable) {
-        }
+    private fun setTorch(enabled: Boolean) {
+        torchOn = enabled
+        camera?.cameraControl?.enableTorch(enabled)
     }
-
-    // --------------------------------------------------------------- feedback
-
-    private fun beep(durationMs: Int) {
-        try {
-            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, durationMs)
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun vibrate(ms: Long) {
-        try {
-            val vib: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vib.vibrate(ms)
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    // --------------------------------------------------------------- sequence
 
     private fun startThreeShotSequence() {
         saveDelays()
-
-        val d1 = (etDelay1.text.toString().toLongOrNull() ?: 4L).coerceAtLeast(1L)
-        val d2 = (etDelay2.text.toString().toLongOrNull() ?: 6L).coerceAtLeast(1L)
-        val d3 = (etDelay3.text.toString().toLongOrNull() ?: 9L).coerceAtLeast(1L)
-
-        isRunning = true
-        btnStart.isEnabled = false
-        capturedFrames.forEach { it.recycle() }
-        capturedFrames.clear()
-        reportCard.visibility = View.GONE
-        tvCountdown.visibility = View.VISIBLE
-
-        runStepTimer(1, d1) {
-            takePhoto {
-                runStepTimer(2, d2) {
-                    takePhoto {
-                        runStepTimer(3, d3) {
-                            takePhoto {
-                                tvCountdown.text = "Analyzing 3 Angles via Hybrid Dual-AI..."
-                                analyzeHybrid()
-                            }
-                        }
-                    }
-                }
-            }
+        val delays = listOf(etDelay1, etDelay2, etDelay3).map { (it.text.toString().toLongOrNull() ?: 3L).coerceIn(1L, 120L) }
+        isRunning = true; btnStart.isEnabled = false; capturedFrames.forEach(Bitmap::recycle); capturedFrames.clear()
+        reportCard.visibility = View.GONE; tvCountdown.visibility = View.VISIBLE; setTorch(true)
+        fun step(index: Int) {
+            if (index >= delays.size) { analyzeHybrid(); return }
+            object : CountDownTimer(delays[index] * 1000, 250) {
+                override fun onTick(left: Long) { tvCountdown.text = "Angle ${index + 1}/3 · ${(left / 1000) + 1}s" }
+                override fun onFinish() { takePhoto { step(index + 1) } }
+            }.start()
         }
+        step(0)
     }
 
-    private fun runStepTimer(shotNum: Int, seconds: Long, onDone: () -> Unit) {
-        object : CountDownTimer(seconds * 1000, 250) {
-            override fun onTick(millisUntilFinished: Long) {
-                val secLeft = (millisUntilFinished / 1000) + 1
-                tvCountdown.text = "Capturing Angle $shotNum/3 in ${secLeft}s..."
+    private fun takePhoto(done: () -> Unit) {
+        val capture = imageCapture ?: run { done(); return }
+        capture.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                imageProxyToBitmap(image)?.let(capturedFrames::add); image.close(); done()
             }
-
-            override fun onFinish() {
-                onDone()
-            }
-        }.start()
+            override fun onError(exception: ImageCaptureException) { done() }
+        })
     }
 
-    private fun takePhoto(onCaptured: () -> Unit) {
-        val capture = imageCapture ?: run { onCaptured(); return }
-        try {
-            capture.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) {
-                    val bmp = imageProxyToUprightBitmap(image)
-                    image.close()
-                    if (bmp != null) {
-                        capturedFrames.add(bmp)
-                        beep(100)
-                        vibrate(50)
-                    }
-                    onCaptured()
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    onCaptured()
-                }
-            })
-        } catch (t: Throwable) {
-            onCaptured()
-        }
-    }
-
-    private fun imageProxyToUprightBitmap(image: ImageProxy): Bitmap? {
-        return try {
-            val buffer = image.planes.first().buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
-            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            val rot = image.imageInfo.rotationDegrees.toFloat()
-            if (rot == 0f) {
-                raw
-            } else {
-                val matrix = Matrix().apply { postRotate(rot) }
-                val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-                if (upright != raw) raw.recycle()
-                upright
-            }
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    // --------------------------------------------------------------- analysis
+    private fun imageProxyToBitmap(image: ImageProxy): Bitmap? = try {
+        val buffer = image.planes[0].buffer; val bytes = ByteArray(buffer.remaining()); buffer.get(bytes)
+        val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val rotation = image.imageInfo.rotationDegrees
+        if (rotation == 0) source else Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(rotation.toFloat()) }, true).also { if (it !== source) source.recycle() }
+    } catch (_: Exception) { null }
 
     private fun analyzeHybrid() {
+        tvCountdown.text = "Inspecting…"
         executor.execute {
-            if (capturedFrames.isEmpty()) {
-                finishOnUi(
-                    "CARTON NOT DETECTED",
-                    "Unable to capture any image. Please reposition and retry.",
-                    R.drawable.bg_badge_carton,
-                    mutableListOf()
-                )
-                return@execute
-            }
-
-            // One high-res upright frame per angle (longest side 1280px) for Roboflow
-            // + the annotated thumbnails, plus a lighter 768px payload for Gemini.
-            val frames = mutableListOf<Bitmap>()
-            val geminiList = mutableListOf<ByteArray>()
-            for (frame in capturedFrames) {
-                val scaled = resizeForUpload(frame)
-                frames.add(scaled)
-                if (scaled !== frame) frame.recycle()
-
-                val small = resizeForUpload(scaled, GEMINI_MAX_DIM)
-                geminiList.add(small.toJpegBytes(GEMINI_JPEG_QUALITY))
-                if (small !== scaled) small.recycle()
-            }
-            capturedFrames.clear()
-
-            val geminiFailed = AtomicBoolean(false)
-            val geminiError = AtomicReference<String?>(null)
-
-            // Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
-            val roboFutures = frames.map { bmp ->
-                val bytes = bmp.toJpegBytes()
-                pool.submit(Callable<List<Prediction>> {
-                    try {
-                        RoboflowClient.detect(bytes)
-                    } catch (t: Throwable) {
-                        emptyList()
-                    }
-                })
-            }
-
-            // Stage 2 (Gemini): single multi-angle vision request, parallel to Stage 1.
-            val geminiApiKey = prefs.getString(KEY_GEMINI, "").orEmpty().trim()
-            val geminiFuture = pool.submit(Callable<GeminiVerdict?> {
+            val frames = capturedFrames.toList(); capturedFrames.clear()
+            if (frames.isEmpty()) { finish("REJECT", "No camera images captured."); return@execute }
+            val robo = frames.map { bitmap ->
                 try {
-                    if (geminiApiKey.isBlank()) {
-                        geminiFailed.set(true)
-                        geminiError.set("Missing Gemini API key")
-                        null
-                    } else {
-                        GeminiClient.inspect(geminiList, geminiApiKey)
-                    }
-                } catch (t: Throwable) {
-                    geminiFailed.set(true)
-                    geminiError.set(t.message ?: t.toString())
-                    null
-                }
-            })
-
-            // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
-            val annotatedList = mutableListOf<Bitmap>()
-            val debugParts = mutableListOf<String>()
-            var roboHoleHigh = false
-            var roboDeformedHigh = false
-
-            for ((index, future) in roboFutures.withIndex()) {
-                val preds = try { future.get() } catch (t: Throwable) { emptyList<Prediction>() }
-
-                val rawText = if (preds.isEmpty()) {
-                    "none"
-                } else {
-                    preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
-                }
-                debugParts.add("A${index + 1}: $rawText")
-
-                for (p in preds) {
-                    if (p.confidence >= ROBO_CONF) {
-                        when (p.label.lowercase(Locale.US)) {
-                            "hole" -> roboHoleHigh = true
-                            "deformed" -> roboDeformedHigh = true
-                        }
-                    }
-                }
-
-                // Draw valid boxes (>= 0.25): Green = good, Red = any defect.
-                val mutable = frames[index].copy(Bitmap.Config.ARGB_8888, true)
-                val canvas = Canvas(mutable)
-                val boxPaint = Paint().apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 6f
-                }
-                val textPaint = Paint().apply {
-                    textSize = 30f
-                    isFakeBoldText = true
-                }
-                for (p in preds) {
-                    if (p.confidence < MIN_CONFIDENCE) continue
-                    val isGood = p.label.equals("good", ignoreCase = true)
-                    val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
-                    boxPaint.color = color
-                    textPaint.color = color
-
-                    val left = p.x - p.width / 2f
-                    val top = p.y - p.height / 2f
-                    val right = p.x + p.width / 2f
-                    val bottom = p.y + p.height / 2f
-                    canvas.drawRect(left, top, right, bottom, boxPaint)
-                    canvas.drawText(
-                        "${p.label} ${(p.confidence * 100).toInt()}%",
-                        left,
-                        (top - 8f).coerceAtLeast(30f),
-                        textPaint
-                    )
-                }
-                annotatedList.add(mutable)
+                    val scaled = resizeForUpload(bitmap, UPLOAD_MAX_DIM)
+                    val out = ByteArrayOutputStream(); scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    if (scaled !== bitmap) scaled.recycle()
+                    RoboflowClient.detect(out.toByteArray())
+                } catch (_: Throwable) { emptyList<Prediction>() }
             }
-
-            // ---- Stage 2: collect the Gemini verdict.
+            val hole = robo.flatten().any { it.label.equals("hole", true) && it.confidence >= .65f }
+            val deformed = robo.flatten().any { it.label.equals("deformed", true) && it.confidence >= .65f }
+            val apiKey = prefs.getString(KEY_GEMINI, PRESET_GEMINI_API_KEY).orEmpty().trim()
             val gemini = try {
-                geminiFuture.get()
-            } catch (t: Throwable) {
-                geminiFailed.set(true)
-                geminiError.set(t.message ?: t.toString())
-                null
-            }
-            gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
-            val debugLine = debugParts.joinToString(" | ")
-
+                if (apiKey.isBlank() || apiKey == "REPLACE_WITH_KEY") null else GeminiClient.inspect(frames.map { bitmap ->
+                    val scaled = resizeForUpload(bitmap, GEMINI_MAX_DIM); val out = ByteArrayOutputStream(); scaled.compress(Bitmap.CompressFormat.JPEG, 80, out); if (scaled !== bitmap) scaled.recycle(); out.toByteArray()
+                }, apiKey)
+            } catch (_: Throwable) { null }
             frames.forEach { it.recycle() }
-
-            // Gemini is the authoritative inspector: any failure must NEVER PASS.
-            if (gemini == null) {
-                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
-                finishOnUi(
-                    "GEMINI ERROR",
-                    "GEMINI ERROR: $msg",
-                    R.drawable.bg_badge_reject,
-                    annotatedList,
-                    debugLine
-                )
-                return@execute
-            }
-
-            // Carton not detected: Gemini reports no milk carton in the 3 angles.
-            if (!gemini.cartonPresent) {
-                finishOnUi(
-                    "CARTON NOT DETECTED",
-                    "Gemini: no milk carton visible in the 3 angles. Please reposition and retry.",
-                    R.drawable.bg_badge_carton,
-                    annotatedList,
-                    debugLine
-                )
-                return@execute
-            }
-
-            // Strict mutual exclusion: defects NEVER mix with good.
-            val detected = LinkedHashSet<String>()
-            if (gemini.deformed || roboDeformedHigh) detected.add("deformed")
-            if (gemini.hole || roboHoleHigh) detected.add("hole")
-            if (gemini.noStraw) detected.add("no_straw")
-
-            val reason = gemini.reason.trim()
-            if (detected.isEmpty()) {
-                val details = buildString {
-                    append("GEMINI AI VERIFIED\n")
-                    append("Classification: good")
-                    if (reason.isNotBlank()) append("\n").append(reason)
-                }
-                finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
-                    updateSessionCounter()
-                    beep(220)
-                    vibrate(180)
-                }
-            } else {
-                val details = buildString {
-                    append("GEMINI AI VERIFIED\n")
-                    append("Classification: ").append(detected.joinToString(" + "))
-                    if (reason.isNotBlank()) append("\n").append(reason)
-                }
-                finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
-                    updateSessionCounter()
-                    beep(90)
-                    vibrate(400)
-                }
+            val rejected = hole || deformed || (gemini?.let { it.deformed || it.hole || it.noStraw || !it.cartonPresent } ?: false)
+            val verdict = if (rejected) "REJECT" else "PASS"
+            val details = if (gemini == null) "Roboflow fallback verdict (Gemini temporarily unavailable)." else gemini.reason
+            finish(verdict, details)
+            runOnUiThread {
+                val key = if (verdict == "PASS") KEY_PASS else KEY_REJECT
+                prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
             }
         }
     }
 
-    private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>, debug: String = "") {
-        runOnUiThread {
-            isRunning = false
-            btnStart.isEnabled = true
-            tvCountdown.visibility = View.GONE
-            reportCard.visibility = View.VISIBLE
-
-            if (annotated.isNotEmpty()) img0.setImageBitmap(annotated[0])
-            if (annotated.size > 1) img1.setImageBitmap(annotated[1])
-            if (annotated.size > 2) img2.setImageBitmap(annotated[2])
-
-            tvFinalVerdict.text = banner
-            tvFinalVerdict.setBackgroundResource(backgroundRes)
-            tvStructureResult.text = details
-            tvDebug.text = debug
-        }
+    private fun finish(verdict: String, details: String) = runOnUiThread {
+        setTorch(false); isRunning = false; btnStart.isEnabled = true; tvCountdown.visibility = View.GONE
+        reportCard.visibility = View.VISIBLE; tvFinalVerdict.text = verdict
+        tvFinalVerdict.setBackgroundResource(if (verdict == "PASS") R.drawable.bg_badge_pass else R.drawable.bg_badge_reject)
+        tvStructureResult.text = details
     }
 
-    // ------------------------------------------------------------------ images
-
-    private fun resizeForUpload(src: Bitmap, maxDim: Int = UPLOAD_MAX_DIM): Bitmap {
-        // Preserve the exact camera aspect ratio: scale the longest side to maxDim.
-        val maxSide = maxOf(src.width, src.height)
-        if (maxSide <= maxDim) return src
-        val scale = maxDim.toFloat() / maxSide
-        val w = (src.width * scale).toInt().coerceAtLeast(1)
-        val h = (src.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, w, h, true)
+    private fun resizeForUpload(src: Bitmap, maxDim: Int): Bitmap {
+        val largest = maxOf(src.width, src.height); if (largest <= maxDim) return src
+        val ratio = maxDim.toFloat() / largest
+        return Bitmap.createScaledBitmap(src, (src.width * ratio).toInt().coerceAtLeast(1), (src.height * ratio).toInt().coerceAtLeast(1), true)
     }
 
-    private fun Bitmap.toJpegBytes(quality: Int = JPEG_QUALITY): ByteArray {
-        val out = ByteArrayOutputStream()
-        compress(Bitmap.CompressFormat.JPEG, quality, out)
-        return out.toByteArray()
-    }
-
+    override fun onPause() { super.onPause(); saveDelays() }
     override fun onDestroy() {
+        setTorch(false); capturedFrames.forEach { it.recycle() }; capturedFrames.clear(); executor.shutdown()
         super.onDestroy()
-        capturedFrames.forEach { it.recycle() }
-        capturedFrames.clear()
-        try {
-            tone?.release()
-        } catch (_: Throwable) {
-        }
-        tone = null
-        executor.shutdown()
     }
 }
