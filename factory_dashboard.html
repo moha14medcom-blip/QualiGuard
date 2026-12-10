@@ -1,120 +1,24 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <title>QualiGuard AI - لوحة مراقبة المصنع الذكية</title>
-    <style>
-        body { font-family: Tahoma, Arial, sans-serif; background: #090d16; color: #f8fafc; margin: 20px; }
-        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
-        .card { background: #131c31; padding: 18px; border-radius: 10px; border: 1px solid #263554; text-align: center; }
-        .ai-box { background: #172042; border: 2px solid #3b82f6; padding: 20px; border-radius: 10px; margin-bottom: 20px; text-align: right; }
-        .pass { color: #22c55e; } .reject { color: #ef4444; }
-        .bar-wrap { margin: 12px 0; text-align: right; }
-        .bar-bg { background: #1e293b; border-radius: 6px; height: 22px; width: 100%; overflow: hidden; }
-        .bar-fill { height: 100%; transition: width 0.4s; }
-    </style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QualiGuard | لوحة مراقبة المصنع</title>
+<style>
+:root{color-scheme:dark;--panel:#131c31;--line:#263554}body{font-family:Tahoma,Arial,sans-serif;background:#090d16;color:#f8fafc;margin:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:18px 0}.card{background:var(--panel);padding:18px;border:1px solid var(--line);border-radius:12px}.kpi{text-align:center}.pass{color:#22c55e}.reject{color:#ef4444}.chart{max-width:740px}.advisor{border:2px solid #3b82f6;background:#172042}.setup{display:flex;gap:8px;flex-wrap:wrap}input,button{padding:10px;border-radius:7px;border:1px solid #52617b;background:#101827;color:white}button{cursor:pointer}small{color:#aab8cf}
+</style><script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-    <h1>لوحة مراقبة الجودة وتحليل أعطال المصنع (QualiGuard AI)</h1>
-
-    <div class="grid">
-        <div class="card"><h4>إجمالي العبوات</h4><h2 id="total">0</h2></div>
-        <div class="card"><h4>سليمة (PASS)</h4><h2 id="pass" class="pass">0</h2></div>
-        <div class="card"><h4>مرفوضة (REJECT)</h4><h2 id="reject" class="reject">0</h2></div>
-        <div class="card"><h4>كفاءة خط الإنتاج</h4><h2 id="rate">0%</h2></div>
-    </div>
-
-    <div class="ai-box">
-        <h3>تحليل الذكاء الاصطناعي لتوقع سبب المشكلة في المصنع واقتراحات الصيانة:</h3>
-        <p id="factoryCause">في انتظار استقبال نتائج الفحص من الموبايل...</p>
-        <p id="factorySolution" style="color: #93c5fd; font-weight: bold;"></p>
-    </div>
-
-    <div class="card">
-        <h3>إحصائيات العيوب المكتشفة في خط الإنتاج</h3>
-        <div class="bar-wrap">
-            <div>بدون شفاطة (no_straw): <span id="cntStraw">0</span></div>
-            <div class="bar-bg"><div id="barStraw" class="bar-fill" style="width:0%; background:#f59e0b;"></div></div>
-        </div>
-        <div class="bar-wrap">
-            <div>تشوه العبوة (deformed): <span id="cntDeform">0</span></div>
-            <div class="bar-bg"><div id="barDeform" class="bar-fill" style="width:0%; background:#ef4444;"></div></div>
-        </div>
-        <div class="bar-wrap">
-            <div>ثقب / تسريب (hole): <span id="cntHole">0</span></div>
-            <div class="bar-bg"><div id="barHole" class="bar-fill" style="width:0%; background:#8b5cf6;"></div></div>
-        </div>
-    </div>
-
-    <script>
-        const DB_URL = "https://YOUR-PROJECT-ID.firebaseio.com/factory_logs.json";
-
-        async function updateDashboard() {
-            try {
-                const res = await fetch(DB_URL);
-                const data = await res.json();
-                if (!data) return;
-
-                const logs = Object.values(data);
-                const total = logs.length;
-                const pass = logs.filter(x => x.status === "PASS").length;
-                const reject = logs.filter(x => x.status === "REJECT").length;
-
-                document.getElementById("total").innerText = total;
-                document.getElementById("pass").innerText = pass;
-                document.getElementById("reject").innerText = reject;
-                document.getElementById("rate").innerText = total ? Math.round((pass / total) * 100) + "%" : "0%";
-
-                analyzeRootCause(logs);
-                updateBars(logs);
-            } catch (e) {}
-        }
-
-        function analyzeRootCause(logs) {
-            const recent = logs.slice(-15);
-            let noStraw = 0, deformed = 0, hole = 0;
-
-            recent.forEach(item => {
-                const txt = (item.details || "").toLowerCase();
-                if (txt.includes("no_straw")) noStraw++;
-                if (txt.includes("deformed")) deformed++;
-                if (txt.includes("hole")) hole++;
-            });
-
-            const cause = document.getElementById("factoryCause");
-            const sol = document.getElementById("factorySolution");
-
-            if (noStraw >= 3) {
-                cause.innerText = "⚠️ توقع المشكلة: تكرار عيب (بدون شفاطة - no_straw) في آخر 15 عبوة. السبب المحتمل: نفاد مخزن الشفاطات أو عدم تزامن ذراع اللصق الحراري.";
-                sol.innerText = "💡 الاقتراح للمصنع: تزويد وحدة التغذية بالشفاطات فوراً وضبط حساس التوقيت قبل محطة اللصق.";
-            } else if (deformed >= 3) {
-                cause.innerText = "⚠️ توقع المشكلة: تكرار تشوه العبوات (deformed). السبب المحتمل: ضغط ميكانيكي زائد في درافيل السير أو حرارة تشكيل مرتفعة.";
-                sol.innerText = "💡 الاقتراح للمصنع: تقليل ضغط مكبس التشكيل وفحص محاذاة حواجز السير الناقل.";
-            } else if (hole >= 3) {
-                cause.innerText = "⚠️ توقع المشكلة: اكتشاف ثقوب/تسريب متكرر (hole). السبب المحتمل: ضعف في فكوك اللحام الحراري أو احتكاك بحافة حادة على السير.";
-                sol.innerText = "💡 الاقتراح للمصنع: فحص درجة حرارة سخان اللحام وتنظيف فكوك الكبس ومسار السير.";
-            } else {
-                cause.innerText = "✅ خط الإنتاج يعمل بكفاءة مستقرة ولا توجد أعطال متكررة.";
-                sol.innerText = "💡 الاقتراح للمصنع: الاستمرار على إعدادات التشغيل الحالية.";
-            }
-        }
-
-        function updateBars(logs) {
-            const total = Math.max(logs.length, 1);
-            const noStraw = logs.filter(x => (x.details || "").toLowerCase().includes("no_straw")).length;
-            const deformed = logs.filter(x => (x.details || "").toLowerCase().includes("deformed")).length;
-            const hole = logs.filter(x => (x.details || "").toLowerCase().includes("hole")).length;
-
-            document.getElementById("cntStraw").innerText = noStraw;
-            document.getElementById("cntDeform").innerText = deformed;
-            document.getElementById("cntHole").innerText = hole;
-
-            document.getElementById("barStraw").style.width = Math.round((noStraw / total) * 100) + "%";
-            document.getElementById("barDeform").style.width = Math.round((deformed / total) * 100) + "%";
-            document.getElementById("barHole").style.width = Math.round((hole / total) * 100) + "%";
-        }
-
-        setInterval(updateDashboard, 3000);
-    </script>
-</body>
-</html>
+<h1>QualiGuard — مراقبة الجودة وتحليل أسباب الأعطال</h1>
+<div class="setup"><input id="endpoint" style="min-width:320px;flex:1" placeholder="Firebase URL مثل https://project.firebaseio.com/factory_logs.json"><button onclick="saveEndpoint()">حفظ الرابط</button><button onclick="refresh()">تحديث</button></div><small id="connection">أدخل رابط قاعدة البيانات للاتصال.</small>
+<div class="grid"><div class="card kpi"><h4>إجمالي الفحص</h4><h2 id="total">0</h2></div><div class="card kpi"><h4>سليمة</h4><h2 id="passed" class="pass">0</h2></div><div class="card kpi"><h4>مرفوضة</h4><h2 id="rejected" class="reject">0</h2></div><div class="card kpi"><h4>نسبة الجودة</h4><h2 id="quality">0%</h2></div></div>
+<div class="grid"><section class="card chart"><h3>توزيع أسباب الرفض</h3><canvas id="defects"></canvas></section><section class="card"><h3>آخر عمليات الفحص</h3><div id="recent"></div></section></div>
+<section class="card advisor"><h3>المتنبئ بالأسباب الجذرية ومستشار الصيانة</h3><p id="cause">بانتظار بيانات الفحص…</p><p id="action"></p></section>
+<script>
+let chart;
+function saveEndpoint(){localStorage.setItem('qg_endpoint',document.getElementById('endpoint').value.trim());refresh()}
+const endpoint=localStorage.getItem('qg_endpoint')||'';document.getElementById('endpoint').value=endpoint;
+async function refresh(){const url=document.getElementById('endpoint').value.trim();if(!url){document.getElementById('connection').textContent='أدخل رابط Firebase REST أو واجهة REST متوافقة.';return}try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();const logs=Array.isArray(data)?data:Object.values(data||{});render(logs);document.getElementById('connection').textContent='متصل — آخر تحديث '+new Date().toLocaleTimeString('ar');}catch(e){document.getElementById('connection').textContent='تعذر جلب البيانات: '+e.message}}
+function render(logs){const pass=logs.filter(x=>x.status==='PASS').length,reject=logs.filter(x=>x.status==='REJECT').length;document.getElementById('total').textContent=logs.length;document.getElementById('passed').textContent=pass;document.getElementById('rejected').textContent=reject;document.getElementById('quality').textContent=(logs.length?Math.round(pass/logs.length*100):0)+'%';const types=['hole','deformed','no_straw','expired_date'];const counts=types.map(t=>logs.filter(x=>((x.reason||x.details||'').toLowerCase().includes(t))).length);if(chart){chart.data.datasets[0].data=counts;chart.update()}else chart=new Chart(document.getElementById('defects'),{type:'bar',data:{labels:['ثقب / hole','تشوه / deformed','بدون شفاطة / no_straw','تاريخ منتهي / expired_date'],datasets:[{label:'عدد العيوب',data:counts,backgroundColor:['#8b5cf6','#ef4444','#f59e0b','#06b6d4']}]},options:{responsive:true,plugins:{legend:{display:false}}}});advise(logs);document.getElementById('recent').innerHTML=logs.slice(-6).reverse().map(x=>`<p><b>${x.status||'—'}</b> · ${x.reason||x.details||'بدون تفاصيل'} <small>${x.timestamp||''}</small></p>`).join('')||'لا توجد سجلات بعد'}
+function advise(logs){const recent=logs.slice(-15),types=['no_straw','deformed','hole','expired_date'];const counts=Object.fromEntries(types.map(t=>[t,recent.filter(x=>(x.reason||x.details||'').toLowerCase().includes(t)).length]));const winner=types.sort((a,b)=>counts[b]-counts[a])[0];const advice={no_straw:['تكرار عيب no_straw: احتمال انسداد/نفاد مخزن الشفاطات أو خلل وحدة التطبيق.','افحص مخزون الشفاطات، وحدة التغذية، حساس التوقيت ومحطة اللصق.'],deformed:['تكرار deformed: احتمال ضغط زائد أو سوء محاذاة في التشكيل والسير.','راجع ضغط مكبس التشكيل ومحاذاة أدلة الناقل وسجّل الضغط أثناء التشغيل.'],hole:['تكرار hole: احتمال خلل في فكوك اللحام الحراري أو ظروف الإغلاق.','تحقق من حرارة الفكوك، نظافتها، ضغطها، ومحاذاة منطقة الإغلاق.'],expired_date:['تكرار أخطاء التاريخ: احتمال نفاد الحبر أو خلل الطابعة/حساس التوقيت.','تحقق من الحبر، رأس الطباعة، الساعة، ومزامنة حساس الطباعة.']};if(counts[winner]>=3){document.getElementById('cause').textContent='⚠️ '+advice[winner][0];document.getElementById('action').textContent='💡 '+advice[winner][1]}else{document.getElementById('cause').textContent='لا يوجد نمط عطل متكرر في آخر 15 عملية.';document.getElementById('action').textContent='استمر بالمراقبة وافحص الخط دوريًا.'}}
+refresh();setInterval(refresh,5000);
+</script></body></html>
