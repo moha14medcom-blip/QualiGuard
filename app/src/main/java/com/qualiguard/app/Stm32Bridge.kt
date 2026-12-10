@@ -85,12 +85,11 @@ class Stm32Bridge(
         val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(usb).toMutableList()
         if (drivers.isEmpty()) {
-            // The default VID/PID table can miss CH340 variants; try the CH34x driver directly.
             usb.deviceList.values.forEach { device ->
                 try {
                     drivers.add(Ch34xSerialDriver(device))
                 } catch (_: Exception) {
-                    // Not a device supported by this CH34x driver.
+                    // Not a device supported by the CH34x driver.
                 }
             }
         }
