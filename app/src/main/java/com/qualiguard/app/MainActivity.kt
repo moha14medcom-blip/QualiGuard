@@ -152,12 +152,30 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun imageProxyToBitmap(image: ImageProxy): Bitmap? = try {
-        val buffer = image.planes[0].buffer; val bytes = ByteArray(buffer.remaining()); buffer.get(bytes)
-        val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        val rotation = image.imageInfo.rotationDegrees
-        if (rotation == 0) source else Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(rotation.toFloat()) }, true).also { if (it !== source) source.recycle() }
-    } catch (_: Exception) { null }
+    private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
+        return try {
+            val buffer = image.planes[0].buffer
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val rotation = image.imageInfo.rotationDegrees
+            if (rotation == 0) {
+                source
+            } else {
+                Bitmap.createBitmap(
+                    source,
+                    0,
+                    0,
+                    source.width,
+                    source.height,
+                    Matrix().apply { postRotate(rotation.toFloat()) },
+                    true
+                ).also { if (it !== source) source.recycle() }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun analyzeHybrid() {
         tvCountdown.text = "Inspecting…"
