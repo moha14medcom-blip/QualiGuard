@@ -14,3 +14,4 @@ Native Android carton inspection application in Kotlin. `MainActivity` retains C
 
 ## Build
 Run `./gradlew assembleDebug` (or `gradle assembleDebug` in CI). USB-serial dependency is resolved through JitPack. USB permission must be granted by the operator. Device Owner provisioning is an administrative setup step; the default PIN is a convenience value and should be customized before production deployment.
+  
