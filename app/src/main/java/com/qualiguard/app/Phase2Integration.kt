@@ -1,6 +1,7 @@
 package com.qualiguard.app
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -19,6 +20,8 @@ object Phase2Integration {
     private var lastVerdict = ""
     private var weight: Double? = null
     private var polling = false
+    private var statusBadge: TextView? = null
+    private var rxLine: TextView? = null
 
     fun attach(activity: Activity) {
         if (attached === activity) return
@@ -31,11 +34,18 @@ object Phase2Integration {
                 tag = "qg_phase2_controls"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(6, 2, 6, 2); setBackgroundColor(0xE6102030.toInt())
             }
-            val badge = TextView(activity).apply {
-                text = "STM32"; setTextColor(0xFF80CBC4.toInt()); textSize = 11f; gravity = Gravity.CENTER
+            statusBadge = TextView(activity).apply {
+                tag = "qg_stm32_status"
+                text = "STM32: Waiting USB..."; setTextColor(Color.YELLOW); textSize = 11f; gravity = Gravity.CENTER
                 setPadding(6, 0, 6, 0)
             }
-            bar.addView(badge, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f))
+            rxLine = TextView(activity).apply {
+                tag = "qg_stm32_rx"
+                text = "RX: —"; setTextColor(Color.WHITE); textSize = 11f; gravity = Gravity.CENTER
+                setPadding(4, 0, 4, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            bar.addView(statusBadge, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
+            bar.addView(rxLine, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
             fun button(label: String, action: () -> Unit) = Button(activity).apply {
                 text = label; isAllCaps = false; textSize = 11f; minHeight = 36; minWidth = 0
                 setPadding(2, 0, 2, 0); setOnClickListener { action() }
@@ -57,15 +67,39 @@ object Phase2Integration {
                 leftMargin = (8 * activity.resources.displayMetrics.density).toInt(); rightMargin = leftMargin
             } else ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             root.addView(bar, params)
+        } else {
+            statusBadge = root.findViewWithTag("qg_stm32_status")
+            rxLine = root.findViewWithTag("qg_stm32_rx")
         }
-        bridge = Stm32Bridge(activity.applicationContext) { receivedWeight ->
-            weight = receivedWeight
-            handler.post {
-                if (activity.isFinishing) return@post
-                activity.findViewById<View>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))?.performClick()
-            }
-        }.also { it.start() }
+        bridge = Stm32Bridge(
+            activity.applicationContext,
+            onStart = { receivedWeight ->
+                weight = receivedWeight
+                handler.post {
+                    if (activity.isFinishing) return@post
+                    activity.findViewById<View>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))?.performClick()
+                }
+            },
+            onStatus = ::updateStatus,
+            onLine = { line -> rxLine?.text = "RX: $line" }
+        ).also { it.start() }
         if (!polling) { polling = true; handler.post(pollVerdict) }
+    }
+
+    /** Called from MainActivity.onResume so an already-attached USB device is rediscovered. */
+    fun onResume(activity: Activity) {
+        if (attached !== activity) attach(activity) else bridge?.scan()
+    }
+
+    private fun updateStatus(status: String) {
+        statusBadge?.apply {
+            text = status
+            setTextColor(when (status) {
+                "STM32: Connected" -> Color.GREEN
+                "STM32: Permission Denied" -> Color.RED
+                else -> Color.YELLOW
+            })
+        }
     }
 
     private val pollVerdict = object : Runnable {
@@ -77,7 +111,9 @@ object Phase2Integration {
                 lastVerdict = result
                 bridge?.sendVerdict(result == "PASS")
                 val details = activity.findViewById<TextView>(activity.resources.getIdentifier("tvStructureResult", "id", activity.packageName))?.text?.toString().orEmpty()
-                val delays = listOf("etDelay1", "etDelay2", "etDelay3").mapNotNull { name -> activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.text?.toString()?.toIntOrNull() }
+                val delays = listOf("etDelay1", "etDelay2", "etDelay3").mapNotNull { name ->
+                    activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.text?.toString()?.toIntOrNull()
+                }
                 DashboardReporter(activity).report(result, details, weight, delays.firstOrNull() ?: 9)
                 weight = null
             }
@@ -86,6 +122,10 @@ object Phase2Integration {
     }
 
     fun detach(activity: Activity) {
-        if (attached === activity) { bridge?.close(); bridge = null; attached = null; lastVerdict = ""; polling = false }
+        if (attached === activity) {
+            bridge?.close(); bridge = null; attached = null; lastVerdict = ""; polling = false
+            statusBadge = null; rxLine = null
+            handler.removeCallbacks(pollVerdict)
+        }
     }
 }
