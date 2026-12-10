@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
-        const val PRESET_GEMINI_API_KEY = "REPLACE_WITH_KEY"
+        const val PRESET_GEMINI_API_KEY = "AQ.Ab8RN6KLD8qFSz1aZtWdEqxuCPrIM5ZQF2mf5ZAnVo59CYPZCw"
         const val UPLOAD_MAX_DIM = 1280
         const val GEMINI_MAX_DIM = 768
     }
