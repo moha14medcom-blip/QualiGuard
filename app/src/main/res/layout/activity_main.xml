@@ -8,7 +8,7 @@
         android:id="@+id/viewFinder"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fillCenter" />
+        android:scaleType="fitCenter" />
 
     <com.qualiguard.app.GuideOverlayView
         android:layout_width="match_parent"
