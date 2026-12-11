@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_T1 = "t1"
         const val KEY_T2 = "t2"
         const val KEY_T3 = "t3"
-        const val KEY_GEMINI = "gemini_key"
+        const val KEY_GEMINI = "AQ.Ab8RN6KMhJy85mvrplVGBB0Hywv6ozpUnLToxfUyTGi7And0fw"
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
