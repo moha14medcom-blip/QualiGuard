@@ -1,6 +1,7 @@
 package com.qualiguard.app
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +12,9 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import java.net.URL
 
 object Phase2Integration {
     private val handler = Handler(Looper.getMainLooper())
@@ -26,6 +29,10 @@ object Phase2Integration {
     fun attach(activity: Activity) {
         if (attached === activity) return
         attached = activity
+        val preferences = activity.getSharedPreferences("qg_prefs", Context.MODE_PRIVATE)
+        if (!preferences.contains(DashboardReporter.KEY_ENDPOINT)) {
+            preferences.edit().putString(DashboardReporter.KEY_ENDPOINT, DashboardReporter.DEFAULT_ENDPOINT).apply()
+        }
         val kiosk = KioskController(activity)
         kiosk.enter()
         val root = activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) as? ViewGroup ?: return
@@ -63,6 +70,7 @@ object Phase2Integration {
                     .setPositiveButton("Apply") { _, _ -> field.text.toString().toIntOrNull()?.coerceIn(1, 120)?.let(::setDelays) }
                     .setNegativeButton("Cancel", null).show()
             }
+            button("Cloud") { promptDashboardSettings(activity) }
             button("Exit") { kiosk.promptExit() }
             val params = if (root is android.widget.RelativeLayout) android.widget.RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP); topMargin = (8 * activity.resources.displayMetrics.density).toInt()
@@ -111,18 +119,67 @@ object Phase2Integration {
             val activity = attached
             if (activity == null || activity.isFinishing) { polling = false; return }
             val result = activity.findViewById<TextView>(activity.resources.getIdentifier("tvFinalVerdict", "id", activity.packageName))?.text?.toString()?.trim().orEmpty()
-            if (result in setOf("PASS", "REJECT") && result != lastVerdict) {
+            val reportVisible = activity.findViewById<View>(activity.resources.getIdentifier("reportCard", "id", activity.packageName))?.visibility == View.VISIBLE
+            if (!reportVisible) lastVerdict = ""
+            if (reportVisible && result in setOf("PASS", "REJECT", "CARTON NOT DETECTED") && result != lastVerdict) {
                 lastVerdict = result
-                bridge?.sendVerdict(result == "PASS")
+                val status = if (result == "PASS") "PASS" else "REJECT"
+                bridge?.sendVerdict(status == "PASS")
                 val details = activity.findViewById<TextView>(activity.resources.getIdentifier("tvStructureResult", "id", activity.packageName))?.text?.toString().orEmpty()
                 val delays = listOf("etDelay1", "etDelay2", "etDelay3").mapNotNull { name ->
                     activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.text?.toString()?.toIntOrNull()
                 }
-                DashboardReporter(activity).report(result, details, weight, delays.firstOrNull() ?: 9)
+                DashboardReporter(activity).report(status, details, weight, delays.firstOrNull() ?: 9)
                 weight = null
             }
             handler.postDelayed(this, 350)
         }
+    }
+
+    private fun promptDashboardSettings(activity: Activity) {
+        val pin = EditText(activity).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "PIN"
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("Dashboard settings")
+            .setMessage("Enter the administrator PIN to edit the live-sync endpoint.")
+            .setView(pin)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                if (pin.text.toString() == "1234") showDashboardEndpointEditor(activity)
+                else Toast.makeText(activity, "Incorrect PIN", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun showDashboardEndpointEditor(activity: Activity) {
+        val preferences = activity.getSharedPreferences("qg_prefs", Context.MODE_PRIVATE)
+        val endpoint = EditText(activity).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(preferences.getString(DashboardReporter.KEY_ENDPOINT, DashboardReporter.DEFAULT_ENDPOINT))
+            hint = DashboardReporter.DEFAULT_ENDPOINT
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("Firebase Realtime Database endpoint")
+            .setMessage("Enter the database URL. The factory_logs.json path is added automatically when omitted.")
+            .setView(endpoint)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val value = endpoint.text.toString().trim()
+                val validUrl = try {
+                    URL(value).protocol in setOf("http", "https") && URL(value).host.isNotBlank()
+                } catch (_: Exception) {
+                    false
+                }
+                if (validUrl) {
+                    preferences.edit().putString(DashboardReporter.KEY_ENDPOINT, value).apply()
+                    Toast.makeText(activity, "Dashboard endpoint saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(activity, "Enter a valid HTTP or HTTPS URL", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
     }
 
     fun detach(activity: Activity) {
