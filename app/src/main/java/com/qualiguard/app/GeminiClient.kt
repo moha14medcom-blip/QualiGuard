@@ -10,7 +10,7 @@ import java.net.URL
 data class GeminiVerdict(val cartonPresent: Boolean, val deformed: Boolean, val hole: Boolean, val noStraw: Boolean, val reason: String)
 
 object GeminiClient {
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+    private val MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite")
     private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 45_000
     private const val PROMPT = "You are an industrial quality control vision inspector for Tetra Pak milk cartons. " +
@@ -36,7 +36,8 @@ object GeminiClient {
                     val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
                     connection = (URL(url).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = CONNECT_TIMEOUT_MS; readTimeout = READ_TIMEOUT_MS; doOutput = true
-                        setRequestProperty("Content-Type", "application/json"); setRequestProperty("X-goog-api-key", apiKey.trim())
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("X-goog-api-key", apiKey.trim())
                     }
                     connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                     val code = connection.responseCode

@@ -362,8 +362,7 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
 
-            // One high-res upright frame per angle (longest side 1280px) for Roboflow
-            // + the annotated thumbnails, plus a lighter 768px payload for Gemini.
+            // One high-res upright frame per angle for Roboflow, plus a lighter payload for Gemini.
             val frames = mutableListOf<Bitmap>()
             val geminiList = mutableListOf<ByteArray>()
             for (frame in capturedFrames) {
@@ -415,6 +414,7 @@ class MainActivity : AppCompatActivity() {
             val debugParts = mutableListOf<String>()
             var roboHoleHigh = false
             var roboDeformedHigh = false
+            var roboGoodAngles = 0
 
             for ((index, future) in roboFutures.withIndex()) {
                 val preds = try { future.get() } catch (t: Throwable) { emptyList<Prediction>() }
@@ -426,14 +426,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 debugParts.add("A${index + 1}: $rawText")
 
+                var angleHasGood = false
                 for (p in preds) {
                     if (p.confidence >= ROBO_CONF) {
                         when (p.label.lowercase(Locale.US)) {
                             "hole" -> roboHoleHigh = true
                             "deformed" -> roboDeformedHigh = true
+                            "good" -> angleHasGood = true
                         }
                     }
                 }
+                if (angleHasGood) roboGoodAngles++
 
                 // Draw valid boxes (>= 0.25): Green = good, Red = any defect.
                 val mutable = frames[index].copy(Bitmap.Config.ARGB_8888, true)
@@ -476,26 +479,34 @@ class MainActivity : AppCompatActivity() {
                 geminiError.set(t.message ?: t.toString())
                 null
             }
-            gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
+            val usingRoboflowFallback = gemini == null
+            if (usingRoboflowFallback) {
+                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
+                debugParts.add("Gemini unavailable ($msg); using conservative Roboflow fallback")
+            } else {
+                gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
+            }
             val debugLine = debugParts.joinToString(" | ")
 
             frames.forEach { it.recycle() }
 
-            // Gemini is the authoritative inspector: any failure must NEVER PASS.
-            if (gemini == null) {
-                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
-                finishOnUi(
-                    "GEMINI ERROR",
-                    "GEMINI ERROR: $msg",
-                    R.drawable.bg_badge_reject,
-                    annotatedList,
-                    debugLine
+            // If Gemini is unavailable, require a high-confidence good detection at every angle
+            // to PASS. Any defect or uncertain/missing Roboflow result conservatively REJECTS.
+            val inspection = gemini ?: run {
+                val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() && !roboHoleHigh && !roboDeformedHigh
+                GeminiVerdict(
+                    cartonPresent = true,
+                    deformed = !fallbackPass || roboDeformedHigh,
+                    hole = roboHoleHigh,
+                    noStraw = false,
+                    reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
+                        "Roboflow fallback: defect detected or result uncertain; inspection rejected."
                 )
-                return@execute
             }
+            val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
 
             // Carton not detected: Gemini reports no milk carton in the 3 angles.
-            if (!gemini.cartonPresent) {
+            if (!usingRoboflowFallback && !inspection.cartonPresent) {
                 finishOnUi(
                     "CARTON NOT DETECTED",
                     "Gemini: no milk carton visible in the 3 angles. Please reposition and retry.",
@@ -508,14 +519,14 @@ class MainActivity : AppCompatActivity() {
 
             // Strict mutual exclusion: defects NEVER mix with good.
             val detected = LinkedHashSet<String>()
-            if (gemini.deformed || roboDeformedHigh) detected.add("deformed")
-            if (gemini.hole || roboHoleHigh) detected.add("hole")
-            if (gemini.noStraw) detected.add("no_straw")
+            if (inspection.deformed || roboDeformedHigh) detected.add("deformed")
+            if (inspection.hole || roboHoleHigh) detected.add("hole")
+            if (inspection.noStraw) detected.add("no_straw")
 
-            val reason = gemini.reason.trim()
+            val reason = inspection.reason.trim()
             if (detected.isEmpty()) {
                 val details = buildString {
-                    append("GEMINI AI VERIFIED\n")
+                    append(sourceLabel).append('\n')
                     append("Classification: good")
                     if (reason.isNotBlank()) append("\n").append(reason)
                 }
@@ -528,7 +539,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 val details = buildString {
-                    append("GEMINI AI VERIFIED\n")
+                    append(sourceLabel).append('\n')
                     append("Classification: ").append(detected.joinToString(" + "))
                     if (reason.isNotBlank()) append("\n").append(reason)
                 }
