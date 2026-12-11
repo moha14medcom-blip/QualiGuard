@@ -30,7 +30,10 @@ object Phase2Integration {
         if (attached === activity) return
         attached = activity
         val preferences = activity.getSharedPreferences("qg_prefs", Context.MODE_PRIVATE)
-        if (!preferences.contains(DashboardReporter.KEY_ENDPOINT)) {
+        val savedEndpoint = preferences.getString(DashboardReporter.KEY_ENDPOINT, null)
+            ?.trim()
+            ?.trimEnd('/')
+        if (savedEndpoint == null || savedEndpoint == "https://firebaseio.com") {
             preferences.edit().putString(DashboardReporter.KEY_ENDPOINT, DashboardReporter.DEFAULT_ENDPOINT).apply()
         }
         val kiosk = KioskController(activity)

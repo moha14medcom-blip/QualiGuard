@@ -225,7 +225,7 @@
 
   <script>
     "use strict";
-    const DEFAULT_ENDPOINT = "https://firebaseio.com";
+    const DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/";
     const POLL_INTERVAL_MS = 3000;
     const DEFECTS = ["no_straw", "deformed", "hole", "expired_date", "gravimetric_variance"];
     const DEFECT_LABELS = {
@@ -253,7 +253,13 @@
     let yieldChart;
     let chartAvailable = false;
 
-    endpointInput.value = localStorage.getItem("qg_endpoint") || DEFAULT_ENDPOINT;
+    const savedEndpoint = localStorage.getItem("qg_endpoint");
+    if (savedEndpoint?.trim().replace(/\/+$/, "") === "https://firebaseio.com") {
+      localStorage.setItem("qg_endpoint", DEFAULT_ENDPOINT);
+      endpointInput.value = DEFAULT_ENDPOINT;
+    } else {
+      endpointInput.value = savedEndpoint || DEFAULT_ENDPOINT;
+    }
 
     function databaseUrl(value) {
       const base = value.trim().replace(/\/+$/, "");
