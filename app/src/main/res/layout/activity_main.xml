@@ -85,7 +85,7 @@
         android:backgroundTint="#0F4C81"
         android:minHeight="64dp"
         android:padding="14dp"
-        android:text="Start Inspection / بدء الفحص"
+        android:text="بدء الفحص / Start Inspection"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"

@@ -12,10 +12,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 
 object Phase2Integration {
-    private val defaultShotDelays = listOf(2, 9, 12)
     private val handler = Handler(Looper.getMainLooper())
     private var attached: Activity? = null
     private var bridge: Stm32Bridge? = null
@@ -31,11 +29,16 @@ object Phase2Integration {
         attached = activity
         val kiosk = KioskController(activity)
         kiosk.enter()
+        activity.findViewById<Button>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))
+            ?.visibility = View.VISIBLE
         val root = activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) as? ViewGroup ?: return
         if (root.findViewWithTag<View>("qg_phase2_controls") == null) {
             val bar = LinearLayout(activity).apply {
-                tag = "qg_phase2_controls"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(6, 2, 6, 2); setBackgroundColor(0xE6102030.toInt())
+                tag = "qg_phase2_controls"; orientation = LinearLayout.VERTICAL
+                setPadding(6, 4, 6, 4); setBackgroundColor(0xE6102030.toInt())
+            }
+            val statusRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
             statusBadge = TextView(activity).apply {
                 tag = "qg_stm32_status"
@@ -49,29 +52,52 @@ object Phase2Integration {
                 text = "RX: —"; setTextColor(Color.WHITE); textSize = 11f; gravity = Gravity.CENTER
                 setPadding(4, 0, 4, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }
-            bar.addView(statusBadge, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
-            bar.addView(rxLine, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+            statusRow.addView(statusBadge, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
+            statusRow.addView(rxLine, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+            bar.addView(statusRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             fun button(label: String, action: () -> Unit) = Button(activity).apply {
                 text = label; isAllCaps = false; textSize = 11f; minHeight = 36; minWidth = 0
                 setPadding(2, 0, 2, 0); setOnClickListener { action() }
-                bar.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                statusRow.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
-            fun setDelay(index: Int, seconds: Int) {
-                val name = listOf("etDelay1", "etDelay2", "etDelay3")[index]
-                activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.setText(seconds.toString())
+            val delayRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
-            fun setDelays(seconds: Int) = listOf("etDelay1", "etDelay2", "etDelay3").forEach { name ->
-                activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.setText(seconds.toString())
+            listOf("etDelay1", "etDelay2", "etDelay3").forEachIndexed { index, name ->
+                val input = activity.findViewById<EditText>(
+                    activity.resources.getIdentifier(name, "id", activity.packageName)
+                ) ?: return@forEachIndexed
+                (input.parent as? ViewGroup)?.removeView(input)
+                input.apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    isSingleLine = true
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    hint = "T${index + 1}"
+                    setPadding(4, 0, 4, 0)
+                    minHeight = 36
+                    contentDescription = "Shot ${index + 1} delay in seconds (T${index + 1})"
+                }
+                val label = TextView(activity).apply {
+                    setTextColor(Color.WHITE); textSize = 10f; gravity = Gravity.CENTER
+                    text = "Shot ${index + 1}: ${input.text}s"
+                }
+                input.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        label.text = "Shot ${index + 1}: ${s.orEmpty()}s"
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) = Unit
+                })
+                val fieldColumn = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    setPadding(4, 0, 4, 0)
+                    addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+                delayRow.addView(fieldColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
-            defaultShotDelays.forEachIndexed { index, seconds ->
-                button("S${index + 1} ${seconds}s") { setDelay(index, seconds) }
-            }
-            button("Custom") {
-                val field = EditText(activity).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; hint = "Seconds" }
-                AlertDialog.Builder(activity).setTitle("Manual capture delay").setView(field)
-                    .setPositiveButton("Apply") { _, _ -> field.text.toString().toIntOrNull()?.coerceIn(1, 120)?.let(::setDelays) }
-                    .setNegativeButton("Cancel", null).show()
-            }
+            bar.addView(delayRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             button("Cloud") {
                 Toast.makeText(activity, "Live dashboard endpoint: ${DashboardReporter.DEFAULT_ENDPOINT}", Toast.LENGTH_SHORT).show()
             }

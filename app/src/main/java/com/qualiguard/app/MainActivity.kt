@@ -80,6 +80,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_T1 = "t1"
         const val KEY_T2 = "t2"
         const val KEY_T3 = "t3"
+        const val KEY_DELAY_CONFIG_VERSION = "shot_delay_config_version"
+        const val DELAY_CONFIG_VERSION = 1
         const val KEY_GEMINI = "AQ.Ab8RN6KMhJy85mvrplVGBB0Hywv6ozpUnLToxfUyTGi7And0fw"
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
@@ -105,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         etDelay3 = findViewById(R.id.etDelay3)
         etApiKey = findViewById(R.id.etGeminiKey)
         btnStart = findViewById(R.id.btnStart)
+        btnStart.visibility = View.VISIBLE
         btnReset = findViewById(R.id.btnReset)
         tvCountdown = findViewById(R.id.tvCountdown)
         tvSession = findViewById(R.id.tvSession)
@@ -160,6 +163,14 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------- preferences
 
     private fun restoreDelays() {
+        if (prefs.getInt(KEY_DELAY_CONFIG_VERSION, 0) < DELAY_CONFIG_VERSION) {
+            prefs.edit()
+                .putInt(KEY_T1, 2)
+                .putInt(KEY_T2, 9)
+                .putInt(KEY_T3, 12)
+                .putInt(KEY_DELAY_CONFIG_VERSION, DELAY_CONFIG_VERSION)
+                .apply()
+        }
         etDelay1.setText(prefs.getInt(KEY_T1, 2).toString())
         etDelay2.setText(prefs.getInt(KEY_T2, 9).toString())
         etDelay3.setText(prefs.getInt(KEY_T3, 12).toString())
@@ -171,6 +182,7 @@ class MainActivity : AppCompatActivity() {
             .putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 2)
             .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 9)
             .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 12)
+            .putInt(KEY_DELAY_CONFIG_VERSION, DELAY_CONFIG_VERSION)
             .putString(KEY_GEMINI, etApiKey.text.toString().trim())
             .apply()
     }
