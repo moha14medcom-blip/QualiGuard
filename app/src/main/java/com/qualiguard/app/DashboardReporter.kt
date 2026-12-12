@@ -62,7 +62,7 @@ class DashboardReporter(context: Context) {
 
     companion object {
         const val KEY_ENDPOINT = "dashboard_endpoint"
-        const val DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/"
+        const val DEFAULT_ENDPOINT = "https://firebaseio.com"
         private const val TAG = "DashboardReporter"
     }
 }
