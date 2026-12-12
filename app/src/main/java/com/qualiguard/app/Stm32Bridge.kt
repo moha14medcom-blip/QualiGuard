@@ -176,7 +176,7 @@ class Stm32Bridge(
                 if (line.startsWith("START", ignoreCase = true)) {
                     val weight = Regex("^START:(.+)$", RegexOption.IGNORE_CASE)
                         .find(line)?.groupValues?.getOrNull(1)?.trim()?.toDoubleOrNull()
-                    onStart(weight)
+                    onStart(weight?.takeIf { it > 0.0 })
                 }
             }
         }

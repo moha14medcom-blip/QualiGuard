@@ -13,20 +13,21 @@ import java.util.concurrent.Executors
 class DashboardReporter {
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun report(status: String, reason: String, weight: Double?, speedSeconds: Int) {
+    fun report(status: String, reason: String, weight: Double?) {
         val defects = listOf("deformed", "no_straw", "hole", "expired_date")
             .filter { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) }
         val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
         val normalizedStatus = if (status == "PASS") "PASS" else "REJECT"
         val timestamp = Date()
+        val measuredWeight = weight?.takeIf { it > 0.0 }
         val payload = JSONObject()
             .put("carton_id", "QG-${timestamp.time}")
             .put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(timestamp))
             .put("status", normalizedStatus)
             .put("defect", defect)
             .put("defects", JSONArray(defects))
-            .put("weight", weight ?: JSONObject.NULL)
-            .put("speed_sec", speedSeconds)
+            .put("weight", measuredWeight ?: JSONObject.NULL)
+            .put("weight_status", if (measuredWeight == null) "UNWEIGHED_OR_TOO_LIGHT" else "WEIGHED")
             .put("tx_command", if (normalizedStatus == "PASS") "SERVO_PASS" else "SERVO_REJECT")
             .toString()
         executor.execute {
@@ -52,7 +53,7 @@ class DashboardReporter {
     }
 
     companion object {
-        const val DEFAULT_ENDPOINT = "https://firebaseio.com"
+        const val DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/factory_logs.json"
         private const val TAG = "DashboardReporter"
     }
 }

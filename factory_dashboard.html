@@ -212,26 +212,86 @@
     .defect-chip.none { color: #52677A; border-color: #DCE7F1; background: #F4F7FA; }
     .empty { color: #718497; }
     @media (max-width: 780px) { .defect-list { min-width: 160px; } }
+    .shell { max-width: 1680px; padding-top: 24px; }
+    .hero {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px;
+      margin-bottom: 18px; border-radius: 24px; padding: 26px 30px; color: #fff;
+      background: linear-gradient(135deg, #0F4C81 0%, #1E78B4 60%, #2D9CDB 100%);
+      box-shadow: 0 18px 45px rgba(15, 76, 129, .2);
+    }
+    .hero-logos { display: flex; align-items: center; gap: 12px; }
+    .logo-badge { display: grid; width: 76px; height: 76px; padding: 8px; place-items: center; border: 1px solid rgba(255,255,255,.55); border-radius: 20px; background: #fff; box-shadow: 0 8px 18px rgba(8, 41, 69, .16); }
+    .logo-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .hero .eyebrow { color: #C7E9FF; }
+    .hero h1 { max-width: 760px; margin: 7px 0 8px; color: #fff; font-size: clamp(1.45rem, 2.4vw, 2.15rem); }
+    .hero .subtitle { color: #E3F3FF; }
+    .hero-controls { display: grid; justify-items: end; gap: 14px; }
+    .hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .hero .button { border-color: rgba(255,255,255,.28); color: #fff; background: rgba(255,255,255,.13); }
+    .hero .button:hover { background: rgba(255,255,255,.23); }
+    .hero .button.primary { border-color: #fff; color: #155E95; background: #fff; }
+    .hero .button.danger { border-color: rgba(255,255,255,.45); color: #fff; }
+    .hero .connection { border-color: rgba(187,247,208,.42); color: #E4FFF0; background: rgba(5, 65, 81, .3); }
+    .hero .connection.pending { color: #E0F2FE; }
+    .hero .connection.error { color: #FFE4E6; }
+    .kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .analysis-grid { grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr) minmax(300px, .9fr); align-items: stretch; }
+    .analysis-grid > .panel { min-height: 100%; }
+    .diagnostics { margin-bottom: 0; border-top: 4px solid #2B8CBE; }
+    .diagnostic-content { grid-template-columns: 1fr; }
+    .chart-box { height: 285px; }
+    .yield-chart { max-width: 360px; }
+    .weight-status { display: inline-flex; max-width: 220px; white-space: normal; border: 1px solid #F3D28A; border-radius: 9px; padding: 7px 9px; color: #8A5A00; background: #FFF8E7; font-family: "Inter", sans-serif; font-size: .68rem; font-weight: 700; line-height: 1.4; }
+    .weight-good { color: #08786F; border-color: #9ADBD0; background: #E7F7F3; }
+    @media (max-width: 1120px) {
+      .hero { grid-template-columns: auto minmax(0, 1fr); }
+      .hero-controls { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; justify-items: start; }
+      .hero-actions { justify-content: flex-start; }
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .analysis-grid { grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); }
+      .diagnostics { grid-column: 1 / -1; }
+      .diagnostic-content { grid-template-columns: minmax(0, 1fr) minmax(220px, .42fr); }
+    }
+    @media (max-width: 780px) {
+      .hero { grid-template-columns: 1fr; padding: 22px; }
+      .hero-controls { grid-column: auto; grid-template-columns: 1fr; }
+      .hero-actions { justify-content: flex-start; }
+      .analysis-grid { grid-template-columns: 1fr; }
+      .diagnostics { grid-column: auto; }
+      .diagnostic-content { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-logos { gap: 8px; }
+      .logo-badge { width: 60px; height: 60px; padding: 6px; border-radius: 16px; }
+      .hero-actions { display: grid; width: 100%; grid-template-columns: 1fr; }
+      .hero-actions .button { width: 100%; }
+    }
   </style>
 </head>
 <body>
   <main class="shell">
-    <header class="topbar">
+    <header class="hero">
+      <div class="hero-logos" aria-label="Official school and ministry logos">
+        <div class="logo-badge"><img src="./.github/moe_logo.png" alt="Ministry of Education logo"></div>
+        <div class="logo-badge"><img src="./.github/luxor_stem_logo.png" alt="Luxor STEM School logo"></div>
+      </div>
       <div>
-        <div class="eyebrow">Luxor STEM School · Automated Inspection Analytics</div>
-        <h1>QualiGuard — Automated Optical &amp; Gravimetric Quality Control Analytics</h1>
+        <div class="eyebrow">Luxor STEM School · Academic Quality Engineering</div>
+        <h1>QualiGuard — Smart Factory Optical &amp; Gravimetric QC</h1>
         <p class="subtitle">Luxor STEM School · Grade 12 · Group 15306</p>
       </div>
-      <div id="connection" class="connection pending" role="status" aria-live="polite">
-        <span class="dot"></span><span id="connection-label">CONNECTING TO LIVE TELEMETRY</span>
+      <div class="hero-controls">
+        <div id="connection" class="connection pending" role="status" aria-live="polite">
+          <span class="dot"></span><span id="connection-label">LIVE SYNC ACTIVE</span>
+        </div>
+        <div class="hero-actions" aria-label="Dashboard controls">
+          <button id="refresh" class="button">Refresh</button>
+          <button id="export" class="button primary">Export CSV</button>
+          <button id="reset" class="button danger">Reset Shift</button>
+        </div>
       </div>
     </header>
-
-    <section class="toolbar" aria-label="Dashboard controls">
-      <button id="refresh" class="button">Refresh Now</button>
-      <button id="export" class="button primary">Export CSV</button>
-      <button id="reset" class="button danger">Reset Shift</button>
-    </section>
     <p id="status-line" class="status-line">Polling Firebase Realtime Database every 3 seconds.</p>
 
     <section class="grid kpi-grid" aria-label="Executive quality indicators">
@@ -239,48 +299,45 @@
         <div class="kpi-icon" aria-hidden="true">▦</div><div class="kpi-label">Total Units Inspected</div><div class="kpi-value" id="total">0</div><div class="kpi-meta">Current shift telemetry</div><div class="kpi-progress"><span id="total-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#10B981">
-        <div class="kpi-icon" aria-hidden="true">✓</div><div class="kpi-label">Accepted · PASS</div><div class="kpi-value pass-text" id="accepted">0</div><div class="kpi-meta" id="accepted-rate">0% of inspected units</div><div class="kpi-progress"><span id="accepted-progress"></span></div>
+        <div class="kpi-icon" aria-hidden="true">✓</div><div class="kpi-label">Accepted (PASS)</div><div class="kpi-value pass-text" id="accepted">0</div><div class="kpi-meta" id="accepted-rate">0% of inspected units</div><div class="kpi-progress"><span id="accepted-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#F43F5E">
-        <div class="kpi-icon" aria-hidden="true">!</div><div class="kpi-label">Rejected · REJECT</div><div class="kpi-value reject-text" id="rejected">0</div><div class="kpi-meta" id="rejected-rate">0% of inspected units</div><div class="kpi-progress"><span id="rejected-progress"></span></div>
+        <div class="kpi-icon" aria-hidden="true">!</div><div class="kpi-label">Rejected (REJECT)</div><div class="kpi-value reject-text" id="rejected">0</div><div class="kpi-meta" id="rejected-rate">0% of inspected units</div><div class="kpi-progress"><span id="rejected-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#818CF8">
-        <div class="kpi-icon" aria-hidden="true">◉</div><div class="kpi-label">Yield Rate</div><div class="kpi-value" id="yield">0.0%</div><div class="kpi-meta">Accepted units / total units</div><div class="kpi-progress"><span id="yield-progress"></span></div>
+        <div class="kpi-icon" aria-hidden="true">◉</div><div class="kpi-label">Overall Yield Rate</div><div class="kpi-value" id="yield">0.0%</div><div class="kpi-meta">Accepted units / total units</div><div class="kpi-progress"><span id="yield-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#38BDF8">
-        <div class="kpi-icon" aria-hidden="true">⚖</div><div class="kpi-label">Latest Weight · g</div><div class="kpi-value" id="weight">—</div><div class="kpi-meta">Carton mass in grams</div>
-      </article>
-      <article class="card kpi" style="--accent:#818CF8">
-        <div class="kpi-icon" aria-hidden="true">◷</div><div class="kpi-label">Cycle Speed · s</div><div class="kpi-value" id="speed">—</div><div class="kpi-meta">Inspection cycle in seconds</div>
+        <div class="kpi-icon" aria-hidden="true">⚖</div><div class="kpi-label">Latest Gravimetric Reading</div><div class="kpi-value" id="weight">—</div><div class="kpi-meta" id="weight-meta">Awaiting a valid load-cell reading.</div>
       </article>
     </section>
 
     <section class="grid analysis-grid" aria-label="Quality visualizations">
-      <article class="card panel">
+      <article class="card panel defect-panel">
         <div class="panel-heading">
           <div><div class="section-kicker">Individual Defect Frequencies</div><h2>Defect Frequency Distribution</h2><p class="panel-description">Counts each detected defect occurrence, including multiple defects on one carton.</p></div>
         </div>
         <div class="chart-box"><canvas id="defect-chart" aria-label="Bar chart showing defect frequency"></canvas></div>
       </article>
-      <article class="card panel">
+      <article class="card panel yield-panel">
         <div class="panel-heading">
           <div><div class="section-kicker">Yield Composition</div><h2>Inspection Verdict Breakdown</h2><p class="panel-description">Accepted and rejected unit proportions.</p></div>
         </div>
         <div class="chart-box yield-chart"><canvas id="yield-chart" aria-label="Doughnut chart showing inspection yield"></canvas></div>
       </article>
-    </section>
 
-    <section class="card panel diagnostics" aria-labelledby="diagnostic-title">
-      <div class="panel-heading">
-        <div><div class="section-kicker">AI Root-Cause Diagnostics &amp; Line Optimization</div><h2 id="diagnostic-title">Engineering Recommendations</h2><p class="panel-description">Recurring multi-defect trends and actionable maintenance guidance.</p></div>
-      </div>
-      <div class="diagnostic-content">
-        <div class="diagnostic-summary">
-          <p id="diagnostic-summary">Awaiting inspection records for process-pattern analysis.</p>
-          <ul id="recommendations" class="recommendations"></ul>
+      <aside class="card panel diagnostics" aria-labelledby="diagnostic-title">
+        <div class="panel-heading">
+          <div><div class="section-kicker">AI Root-Cause Advisor</div><h2 id="diagnostic-title">Process Engineering</h2><p class="panel-description">Structured screening and actionable maintenance recommendations.</p></div>
         </div>
-        <aside class="method-note"><strong>Engineering interpretation</strong>These observations are screening indicators, not confirmed causal findings. Validate each proposed intervention against line-side evidence, calibration records, and controlled maintenance procedures.</aside>
-      </div>
+        <div class="diagnostic-content">
+          <div class="diagnostic-summary">
+            <p id="diagnostic-summary">Awaiting inspection records for process-pattern analysis.</p>
+            <ul id="recommendations" class="recommendations"></ul>
+          </div>
+          <div class="method-note"><strong>Engineering interpretation</strong>Screening indicators are not confirmed causal findings. Validate proposed interventions against line-side evidence, calibration records, and controlled maintenance procedures.</div>
+        </div>
+      </aside>
     </section>
 
     <section class="card table-panel" aria-labelledby="log-title">
@@ -290,7 +347,7 @@
       </div>
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Carton ID</th><th>Timestamp</th><th>Weight (g)</th><th>Verdict</th><th>All Detected Defects</th><th>Servo Command</th></tr></thead>
+          <thead><tr><th>Carton #</th><th>Timestamp</th><th>Gravimetric Weight</th><th>Verdict</th><th>All Detected Defects</th><th>Actuator Command</th></tr></thead>
           <tbody id="log-body"><tr><td class="empty" colspan="6">No inspection records are available for this shift.</td></tr></tbody>
         </table>
       </div>
@@ -300,7 +357,7 @@
 
   <script>
     "use strict";
-    const DEFAULT_ENDPOINT = "https://firebaseio.com";
+    const DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/factory_logs.json";
     const POLL_INTERVAL_MS = 3000;
     const DEFECTS = ["no_straw", "deformed", "hole", "expired_date", "gravimetric_variance"];
     const DEFECT_LABELS = {
@@ -328,7 +385,7 @@
     let chartAvailable = false;
 
     function databaseUrl() {
-      return `${DEFAULT_ENDPOINT}/factory_logs.json`;
+      return DEFAULT_ENDPOINT;
     }
 
     function recordList(data) {
@@ -368,16 +425,15 @@
       DEFECTS.forEach(defect => {
         if (rawDefect.includes(defect)) detected.add(defect);
       });
-      const weight = Number(record.weight);
-      const speed = Number(record.speed_sec ?? record.speedSeconds);
+      const rawWeight = record.weight;
+      const parsedWeight = rawWeight === null || rawWeight === undefined || rawWeight === "" ? null : Number(rawWeight);
       return {
         cartonId: String(record.carton_id || record.cartonId || record.firebase_key || "—"),
         timestamp: record.timestamp || "",
         timestampMs: timestampValue(record.timestamp),
         status: status === "PASS" ? "PASS" : "REJECT",
         defects: [...detected],
-        weight: Number.isFinite(weight) ? weight : null,
-        speed: Number.isFinite(speed) ? speed : null,
+        weight: parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null,
         command: String(record.tx_command || (status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
       };
     }
@@ -443,7 +499,23 @@
             legend: { position: "bottom", labels: { color: chartText, usePointStyle: true, pointStyle: "circle", padding: 20, font: { family: "Inter", size: 11 } } },
             tooltip: { backgroundColor: "#FFFFFF", titleColor: "#12324A", bodyColor: "#334155", borderColor: "#DCE7F1", borderWidth: 1 }
           }
-        }
+        },
+        plugins: [{
+          id: "yieldCenterLabel",
+          afterDraw(chart) {
+            const { ctx, chartArea } = chart;
+            if (!chartArea) return;
+            const accepted = currentLogs.filter(log => log.status === "PASS").length;
+            const value = percentage(accepted, currentLogs.length);
+            ctx.save();
+            ctx.font = "600 24px 'JetBrains Mono', monospace";
+            ctx.fillStyle = "#153B56";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(value, (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
+            ctx.restore();
+          }
+        }]
       });
     }
 
@@ -483,7 +555,14 @@
 
         const weightCell = document.createElement("td");
         weightCell.className = "mono";
-        weightCell.textContent = log.weight === null ? "—" : log.weight.toFixed(2);
+        if (log.weight === null) {
+          const weightBadge = document.createElement("span");
+          weightBadge.className = "weight-status";
+          weightBadge.textContent = "Too Light / Below Load-Cell Threshold";
+          weightCell.append(weightBadge);
+        } else {
+          weightCell.textContent = `${log.weight.toFixed(1)} g`;
+        }
         row.append(weightCell);
 
         const verdictCell = document.createElement("td");
@@ -606,10 +685,22 @@
       progress("accepted-progress", logs.length ? accepted / logs.length * 100 : 0);
       progress("rejected-progress", logs.length ? rejected / logs.length * 100 : 0);
       progress("yield-progress", logs.length ? accepted / logs.length * 100 : 0);
-      const latestWeight = logs.slice().reverse().find(log => log.weight !== null);
-      const latestSpeed = logs.slice().reverse().find(log => log.speed !== null);
-      document.getElementById("weight").textContent = latestWeight ? `${latestWeight.weight.toFixed(2)} g` : "—";
-      document.getElementById("speed").textContent = latestSpeed ? `${latestSpeed.speed.toFixed(1)} s` : "—";
+      const latestRecord = logs[logs.length - 1];
+      const weightValue = document.getElementById("weight");
+      const weightMeta = document.getElementById("weight-meta");
+      if (latestRecord?.weight !== null && latestRecord?.weight !== undefined) {
+        weightValue.textContent = `${latestRecord.weight.toFixed(1)} g`;
+        weightMeta.className = "kpi-meta weight-status weight-good";
+        weightMeta.textContent = "Valid STM32 load-cell reading";
+      } else if (latestRecord) {
+        weightValue.textContent = "—";
+        weightMeta.className = "kpi-meta weight-status";
+        weightMeta.textContent = "Too Light / Below Load-Cell Threshold";
+      } else {
+        weightValue.textContent = "—";
+        weightMeta.className = "kpi-meta";
+        weightMeta.textContent = "Awaiting a valid load-cell reading.";
+      }
       const counts = updateCharts(logs, accepted, rejected);
       renderDiagnostics(logs, counts);
       renderTable(logs);
@@ -622,14 +713,14 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         render(data);
-        setConnection("live", "LIVE TELEMETRY CONNECTED", `Live feed updated at ${new Date().toLocaleTimeString("en-GB")}. Automatic polling interval: 3 seconds.`);
+        setConnection("live", "LIVE SYNC ACTIVE", `Live feed updated at ${new Date().toLocaleTimeString("en-GB")}. Automatic polling interval: 3 seconds.`);
       } catch (error) {
         setConnection("error", "LIVE SYNC UNAVAILABLE", `Unable to retrieve telemetry: ${error.message}`);
       }
     }
 
     function exportCsv() {
-      const columns = ["carton_id", "timestamp", "status", "defect", "defects", "weight", "speed_sec", "tx_command"];
+      const columns = ["carton_id", "timestamp", "status", "defect", "defects", "weight", "weight_status", "tx_command"];
       const escapeCsv = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
       const rows = currentLogs.map(log => [
         log.cartonId,
@@ -638,7 +729,7 @@
         log.defects.length ? log.defects.join(", ") : "none",
         log.defects.join(","),
         log.weight,
-        log.speed,
+        log.weight === null ? "UNWEIGHED_OR_TOO_LIGHT" : "WEIGHED",
         log.command
       ]);
       const csv = [columns, ...rows].map(row => row.map(escapeCsv).join(",")).join("\r\n");

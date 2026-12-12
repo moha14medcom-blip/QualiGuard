@@ -82,7 +82,7 @@ object Phase2Integration {
         bridge = Stm32Bridge(
             activity.applicationContext,
             onStart = { receivedWeight ->
-                weight = receivedWeight
+                weight = receivedWeight?.takeIf { it > 0.0 }
                 handler.post {
                     if (activity.isFinishing) return@post
                     activity.findViewById<View>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))?.performClick()
@@ -122,10 +122,7 @@ object Phase2Integration {
                 val status = if (result == "PASS") "PASS" else "REJECT"
                 bridge?.sendVerdict(status == "PASS")
                 val details = activity.findViewById<TextView>(activity.resources.getIdentifier("tvStructureResult", "id", activity.packageName))?.text?.toString().orEmpty()
-                val delays = listOf("etDelay1", "etDelay2", "etDelay3").mapNotNull { name ->
-                    activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.text?.toString()?.toIntOrNull()
-                }
-                DashboardReporter().report(status, details, weight, delays.firstOrNull() ?: 9)
+                DashboardReporter().report(status, details, weight)
                 weight = null
             }
             handler.postDelayed(this, 350)
