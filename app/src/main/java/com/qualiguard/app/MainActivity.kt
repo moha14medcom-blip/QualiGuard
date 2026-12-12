@@ -414,6 +414,8 @@ class MainActivity : AppCompatActivity() {
             val debugParts = mutableListOf<String>()
             var roboHoleHigh = false
             var roboDeformedHigh = false
+            var roboNoStrawHigh = false
+            var roboExpiredDateHigh = false
             var roboGoodAngles = 0
 
             for ((index, future) in roboFutures.withIndex()) {
@@ -429,9 +431,12 @@ class MainActivity : AppCompatActivity() {
                 var angleHasGood = false
                 for (p in preds) {
                     if (p.confidence >= ROBO_CONF) {
-                        when (p.label.lowercase(Locale.US)) {
-                            "hole" -> roboHoleHigh = true
-                            "deformed" -> roboDeformedHigh = true
+                        val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                        when (label) {
+                            "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
+                            "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
+                            "no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
+                            "expired_date", "expired", "date_expired" -> roboExpiredDateHigh = true
                             "good" -> angleHasGood = true
                         }
                     }
@@ -493,12 +498,13 @@ class MainActivity : AppCompatActivity() {
             // If Gemini is unavailable, require a high-confidence good detection at every angle
             // to PASS. Any defect or uncertain/missing Roboflow result conservatively REJECTS.
             val inspection = gemini ?: run {
-                val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() && !roboHoleHigh && !roboDeformedHigh
+                val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
+                    !roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh && !roboExpiredDateHigh
                 GeminiVerdict(
                     cartonPresent = true,
-                    deformed = !fallbackPass || roboDeformedHigh,
+                    deformed = roboDeformedHigh,
                     hole = roboHoleHigh,
-                    noStraw = false,
+                    noStraw = roboNoStrawHigh,
                     reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
                         "Roboflow fallback: defect detected or result uncertain; inspection rejected."
                 )
@@ -518,13 +524,21 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Strict mutual exclusion: defects NEVER mix with good.
-            val detected = LinkedHashSet<String>()
-            if (inspection.deformed || roboDeformedHigh) detected.add("deformed")
-            if (inspection.hole || roboHoleHigh) detected.add("hole")
-            if (inspection.noStraw) detected.add("no_straw")
+            val detected = listOf("deformed", "no_straw", "hole", "expired_date")
+                .filter { defect ->
+                    when (defect) {
+                        "deformed" -> inspection.deformed || roboDeformedHigh
+                        "no_straw" -> inspection.noStraw || roboNoStrawHigh
+                        "hole" -> inspection.hole || roboHoleHigh
+                        "expired_date" -> roboExpiredDateHigh
+                        else -> false
+                    }
+                }
 
+            val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
+                (frames.isEmpty() || roboGoodAngles != frames.size)
             val reason = inspection.reason.trim()
-            if (detected.isEmpty()) {
+            if (detected.isEmpty() && !fallbackUncertain) {
                 val details = buildString {
                     append(sourceLabel).append('\n')
                     append("Classification: good")
@@ -540,7 +554,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val details = buildString {
                     append(sourceLabel).append('\n')
-                    append("Classification: ").append(detected.joinToString(" + "))
+                    append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
                     if (reason.isNotBlank()) append("\n").append(reason)
                 }
                 finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)

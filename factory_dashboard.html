@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0F172A">
-  <title>QualiGuard | Smart Factory Quality Control Analytics</title>
+  <meta name="theme-color" content="#F0F5FA">
+  <title>QualiGuard | Optical &amp; Gravimetric Quality Analytics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -133,57 +133,132 @@
       .toolbar > .button { width: 100%; }
       .chart-box { height: 235px; }
     }
+    :root {
+      color-scheme: light;
+      --canvas: #F0F5FA;
+      --panel: #FFFFFF;
+      --border: #DCE7F1;
+      --muted: #64748B;
+      --text: #334155;
+      --white: #12324A;
+      --emerald: #0D9488;
+      --rose: #E11D48;
+      --cyan: #2B8CBE;
+      background: var(--canvas);
+      color: var(--text);
+    }
+    body {
+      background:
+        linear-gradient(135deg, rgba(21, 94, 149, .035) 25%, transparent 25%) 0 0 / 28px 28px,
+        linear-gradient(315deg, rgba(43, 140, 190, .025) 25%, transparent 25%) 0 0 / 28px 28px,
+        #F0F5FA;
+    }
+    .shell { max-width: 1580px; }
+    .eyebrow, .section-kicker { color: #155E95; }
+    h1 { color: #12324A; }
+    .subtitle { color: #52677A; }
+    .connection { color: #08786F; border-color: #9ADBD0; background: #E7F7F3; }
+    .connection.pending { color: #155E95; border-color: #B5D9EA; background: #EAF5FB; }
+    .connection.error { color: #BE123C; border-color: #FDA4AF; background: #FFF1F2; }
+    .dot { animation: pulse 1.8s ease-in-out infinite; }
+    .pending .dot { background: #2B8CBE; }
+    .error .dot { background: #E11D48; }
+    @keyframes pulse { 50% { opacity: .48; box-shadow: 0 0 0 6px rgba(13, 148, 136, .12); } }
+    .button { border-color: #D4E1EC; color: #24465F; background: #FFFFFF; }
+    .button:hover { border-color: #8CB9D2; background: #F5FAFD; }
+    .button.primary { border-color: #155E95; color: #FFFFFF; background: linear-gradient(120deg, #155E95, #2B8CBE); }
+    .button.danger { border-color: #FDA4AF; color: #BE123C; background: #FFF1F2; }
+    .status-line, .kpi-meta, .table-meta, .footer { color: #64748B; }
+    .card {
+      border: 1px solid #E1EAF2;
+      background: #FFFFFF;
+      box-shadow: 0 8px 24px rgba(27, 108, 168, .08);
+      backdrop-filter: none;
+    }
+    .kpi { padding: 18px; }
+    .kpi-label { color: #61778A; }
+    .kpi-value { color: #153B56; }
+    .kpi::after { width: 72px; height: 3px; border-radius: 0 0 0 4px; }
+    .pass-text { color: #0D9488; }
+    .reject-text { color: #E11D48; }
+    .kpi-icon {
+      display: grid; width: 35px; height: 35px; margin-bottom: 12px;
+      place-items: center; border-radius: 11px; color: #155E95;
+      background: #EAF5FB; font-size: 1.05rem;
+    }
+    .kpi-progress { height: 4px; margin-top: 12px; overflow: hidden; border-radius: 5px; background: #E7EFF5; }
+    .kpi-progress span { display: block; width: var(--progress, 0%); height: 100%; border-radius: inherit; background: var(--accent, #2B8CBE); transition: width .45s ease; }
+    h2 { color: #163B56; }
+    .panel-description { color: #64788A; }
+    .diagnostics { border-left: 4px solid #2B8CBE; }
+    .diagnostic-summary { color: #334155; }
+    .recommendations li { color: #40586B; }
+    .recommendations li::before { background: #0D9488; }
+    .method-note { border-color: #D8E6F0; background: #F4F9FC; color: #5B7183; }
+    .method-note strong { color: #155E95; }
+    .table-scroll { border-color: #E2EAF1; }
+    th { color: #526B7E; background: #F1F6FA; }
+    td { border-color: #E7EEF4; color: #344D60; }
+    tbody tr:hover { background: #F3F9FC; }
+    .badge.pass { color: #08786F; background: #DDF5EE; }
+    .badge.reject { color: #BE123C; background: #FFE4E8; }
+    .defect-list { display: flex; min-width: 190px; flex-wrap: wrap; gap: 5px; white-space: normal; }
+    .defect-chip { display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: 999px; padding: 4px 8px; font-size: .64rem; font-weight: 700; line-height: 1.2; }
+    .defect-chip.no_straw { color: #155E95; border-color: #BFDBFE; background: #EFF6FF; }
+    .defect-chip.deformed { color: #A16207; border-color: #FDE68A; background: #FFFBEB; }
+    .defect-chip.hole { color: #BE123C; border-color: #FECDD3; background: #FFF1F2; }
+    .defect-chip.expired_date { color: #7E22CE; border-color: #E9D5FF; background: #FAF5FF; }
+    .defect-chip.gravimetric_variance, .defect-chip.unspecified { color: #B45309; border-color: #FCD34D; background: #FFFBEB; }
+    .defect-chip.none { color: #52677A; border-color: #DCE7F1; background: #F4F7FA; }
+    .empty { color: #718497; }
+    @media (max-width: 780px) { .defect-list { min-width: 160px; } }
   </style>
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
       <div>
-        <div class="eyebrow">Industrial Quality Engineering · Live Shift Analytics</div>
-        <h1>QualiGuard Automated Optical &amp; Gravimetric Quality Control Analytics</h1>
-        <p class="subtitle">A real-time overview of carton inspection outcomes, gravimetric measurements, and process signals for evidence-based production quality monitoring.</p>
+        <div class="eyebrow">Luxor STEM School · Automated Inspection Analytics</div>
+        <h1>QualiGuard — Automated Optical &amp; Gravimetric Quality Control Analytics</h1>
+        <p class="subtitle">Luxor STEM School · Grade 12 · Group 15306</p>
       </div>
       <div id="connection" class="connection pending" role="status" aria-live="polite">
-        <span class="dot"></span><span id="connection-label">CONNECTING TO LIVE FEED</span>
+        <span class="dot"></span><span id="connection-label">CONNECTING TO LIVE TELEMETRY</span>
       </div>
     </header>
 
     <section class="toolbar" aria-label="Dashboard controls">
-      <div class="endpoint-wrap">
-        <input id="endpoint" aria-label="Firebase Realtime Database endpoint" spellcheck="false">
-        <button id="save-endpoint" class="button primary">Save Endpoint</button>
-      </div>
       <button id="refresh" class="button">Refresh Now</button>
-      <button id="export" class="button">Export Dataset (CSV)</button>
-      <button id="reset" class="button danger">Reset Shift Telemetry</button>
+      <button id="export" class="button primary">Export CSV</button>
+      <button id="reset" class="button danger">Reset Shift</button>
     </section>
-    <p id="status-line" class="status-line">Polling the configured Firebase Realtime Database endpoint every 3 seconds.</p>
+    <p id="status-line" class="status-line">Polling Firebase Realtime Database every 3 seconds.</p>
 
     <section class="grid kpi-grid" aria-label="Executive quality indicators">
       <article class="card kpi" style="--accent:#38BDF8">
-        <div class="kpi-label">Total Units Inspected</div><div class="kpi-value" id="total">0</div><div class="kpi-meta">Current shift telemetry</div>
+        <div class="kpi-icon" aria-hidden="true">▦</div><div class="kpi-label">Total Units Inspected</div><div class="kpi-value" id="total">0</div><div class="kpi-meta">Current shift telemetry</div><div class="kpi-progress"><span id="total-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#10B981">
-        <div class="kpi-label">Accepted Units</div><div class="kpi-value pass-text" id="accepted">0</div><div class="kpi-meta" id="accepted-rate">0% of inspected units</div>
+        <div class="kpi-icon" aria-hidden="true">✓</div><div class="kpi-label">Accepted · PASS</div><div class="kpi-value pass-text" id="accepted">0</div><div class="kpi-meta" id="accepted-rate">0% of inspected units</div><div class="kpi-progress"><span id="accepted-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#F43F5E">
-        <div class="kpi-label">Rejected Units</div><div class="kpi-value reject-text" id="rejected">0</div><div class="kpi-meta" id="rejected-rate">0% of inspected units</div>
+        <div class="kpi-icon" aria-hidden="true">!</div><div class="kpi-label">Rejected · REJECT</div><div class="kpi-value reject-text" id="rejected">0</div><div class="kpi-meta" id="rejected-rate">0% of inspected units</div><div class="kpi-progress"><span id="rejected-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#818CF8">
-        <div class="kpi-label">Overall Yield / Quality Rate</div><div class="kpi-value" id="yield">0.0%</div><div class="kpi-meta">Accepted units / total units</div>
+        <div class="kpi-icon" aria-hidden="true">◉</div><div class="kpi-label">Yield Rate</div><div class="kpi-value" id="yield">0.0%</div><div class="kpi-meta">Accepted units / total units</div><div class="kpi-progress"><span id="yield-progress"></span></div>
       </article>
       <article class="card kpi" style="--accent:#38BDF8">
-        <div class="kpi-label">Latest Gravimetric Reading</div><div class="kpi-value" id="weight">—</div><div class="kpi-meta">Carton mass in grams</div>
+        <div class="kpi-icon" aria-hidden="true">⚖</div><div class="kpi-label">Latest Weight · g</div><div class="kpi-value" id="weight">—</div><div class="kpi-meta">Carton mass in grams</div>
       </article>
       <article class="card kpi" style="--accent:#818CF8">
-        <div class="kpi-label">Latest Cycle Speed</div><div class="kpi-value" id="speed">—</div><div class="kpi-meta">Inspection cycle in seconds</div>
+        <div class="kpi-icon" aria-hidden="true">◷</div><div class="kpi-label">Cycle Speed · s</div><div class="kpi-value" id="speed">—</div><div class="kpi-meta">Inspection cycle in seconds</div>
       </article>
     </section>
 
     <section class="grid analysis-grid" aria-label="Quality visualizations">
       <article class="card panel">
         <div class="panel-heading">
-          <div><div class="section-kicker">Anomaly Analysis</div><h2>Defect Frequency Distribution</h2><p class="panel-description">Observed anomaly categories across the current shift.</p></div>
+          <div><div class="section-kicker">Individual Defect Frequencies</div><h2>Defect Frequency Distribution</h2><p class="panel-description">Counts each detected defect occurrence, including multiple defects on one carton.</p></div>
         </div>
         <div class="chart-box"><canvas id="defect-chart" aria-label="Bar chart showing defect frequency"></canvas></div>
       </article>
@@ -197,7 +272,7 @@
 
     <section class="card panel diagnostics" aria-labelledby="diagnostic-title">
       <div class="panel-heading">
-        <div><div class="section-kicker">Process Optimization</div><h2 id="diagnostic-title">Intelligent Root-Cause Diagnostics</h2><p class="panel-description">Heuristic assessment of recurring signals in the latest production observations.</p></div>
+        <div><div class="section-kicker">AI Root-Cause Diagnostics &amp; Line Optimization</div><h2 id="diagnostic-title">Engineering Recommendations</h2><p class="panel-description">Recurring multi-defect trends and actionable maintenance guidance.</p></div>
       </div>
       <div class="diagnostic-content">
         <div class="diagnostic-summary">
@@ -210,17 +285,17 @@
 
     <section class="card table-panel" aria-labelledby="log-title">
       <div class="table-head">
-        <div><div class="section-kicker">Production Telemetry</div><h2 id="log-title">Real-Time Inspection Log</h2></div>
+        <div><div class="section-kicker">Multi-Defect Live Carton Log</div><h2 id="log-title">Live Telemetry</h2></div>
         <div id="record-count" class="table-meta">0 records</div>
       </div>
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Timestamp</th><th>Carton Weight (g)</th><th>Verdict</th><th>Detected Anomaly</th><th>Actuator Command</th></tr></thead>
-          <tbody id="log-body"><tr><td class="empty" colspan="5">No inspection records are available for this shift.</td></tr></tbody>
+          <thead><tr><th>Carton ID</th><th>Timestamp</th><th>Weight (g)</th><th>Verdict</th><th>All Detected Defects</th><th>Servo Command</th></tr></thead>
+          <tbody id="log-body"><tr><td class="empty" colspan="6">No inspection records are available for this shift.</td></tr></tbody>
         </table>
       </div>
     </section>
-    <footer class="footer">QualiGuard · Automated Optical and Gravimetric Inspection · Shift-level analytical view</footer>
+    <footer class="footer">QualiGuard · Luxor STEM School · Grade 12 · Group 15306</footer>
   </main>
 
   <script>
@@ -242,7 +317,6 @@
       expired_date: "Check printer ink or ribbon condition, printhead cleanliness, clock synchronization, and registration-sensor timing.",
       gravimetric_variance: "Verify the load-cell zero and calibration, inspect vibration isolation, and assess fill-system stability."
     };
-    const endpointInput = document.getElementById("endpoint");
     const connection = document.getElementById("connection");
     const connectionLabel = document.getElementById("connection-label");
     const statusLine = document.getElementById("status-line");
@@ -253,23 +327,21 @@
     let yieldChart;
     let chartAvailable = false;
 
-    const savedEndpoint = localStorage.getItem("qg_endpoint");
-    if (savedEndpoint?.trim().replace(/\/+$/, "") === "https://firebaseio.com") {
-      localStorage.setItem("qg_endpoint", DEFAULT_ENDPOINT);
-      endpointInput.value = DEFAULT_ENDPOINT;
-    } else {
-      endpointInput.value = savedEndpoint || DEFAULT_ENDPOINT;
-    }
-
-    function databaseUrl(value) {
-      const base = value.trim().replace(/\/+$/, "");
-      if (!base) throw new Error("Enter a Firebase Realtime Database endpoint.");
-      return /\.json(?:\?.*)?$/i.test(base) ? base : `${base}/factory_logs.json`;
+    function databaseUrl() {
+      return `${DEFAULT_ENDPOINT}/factory_logs.json`;
     }
 
     function recordList(data) {
-      const values = Array.isArray(data) ? data : Object.values(data || {});
-      return values.filter(value => value && typeof value === "object" && !Array.isArray(value));
+      const entries = Array.isArray(data)
+        ? data.map((record, index) => [String(index + 1), record])
+        : Object.entries(data || {});
+      return entries
+        .filter(([, value]) => value && typeof value === "object" && !Array.isArray(value))
+        .map(([key, value], index) => ({
+          ...value,
+          firebase_key: key,
+          carton_id: value.carton_id || value.cartonId || key || `QG-${index + 1}`
+        }));
     }
 
     function timestampValue(value) {
@@ -280,14 +352,30 @@
     function normalizeRecord(record) {
       const status = String(record.status || "").toUpperCase();
       const rawDefect = String(record.defect || record.reason || record.details || "").toLowerCase();
-      const detected = DEFECTS.filter(defect => rawDefect.includes(defect));
+      const detected = new Set(
+        (Array.isArray(record.defects) ? record.defects : [])
+          .map(value => String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""))
+          .map(defect => ({
+            "deformed_carton": "deformed",
+            "hole_or_puncture": "hole",
+            "missing_straw": "no_straw",
+            "nostraw": "no_straw",
+            "expired": "expired_date",
+            "date_expired": "expired_date"
+          }[defect] || defect))
+          .filter(defect => DEFECTS.includes(defect))
+      );
+      DEFECTS.forEach(defect => {
+        if (rawDefect.includes(defect)) detected.add(defect);
+      });
       const weight = Number(record.weight);
       const speed = Number(record.speed_sec ?? record.speedSeconds);
       return {
+        cartonId: String(record.carton_id || record.cartonId || record.firebase_key || "—"),
         timestamp: record.timestamp || "",
         timestampMs: timestampValue(record.timestamp),
         status: status === "PASS" ? "PASS" : "REJECT",
-        defect: status === "PASS" ? [] : detected,
+        defects: [...detected],
         weight: Number.isFinite(weight) ? weight : null,
         speed: Number.isFinite(speed) ? speed : null,
         command: String(record.tx_command || (status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
@@ -326,17 +414,17 @@
         return;
       }
       chartAvailable = true;
-      const chartText = "#94A3B8";
-      const gridColor = "rgba(148, 163, 184, .12)";
+      const chartText = "#5E7487";
+      const gridColor = "rgba(21, 94, 149, .12)";
       defectChart = new Chart(document.getElementById("defect-chart"), {
         type: "bar",
         data: {
           labels: DEFECTS.map(defect => DEFECT_LABELS[defect]),
-          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#38BDF8", "#818CF8", "#F43F5E", "#F59E0B", "#10B981"], borderRadius: 6, maxBarThickness: 42 }]
+          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#0D9488"], borderRadius: 7, maxBarThickness: 42 }]
         },
         options: {
           maintainAspectRatio: false,
-          plugins: { legend: { display: false }, tooltip: { backgroundColor: "#0F172A", titleColor: "#F8FAFC", bodyColor: "#CBD5E1", borderColor: "#334155", borderWidth: 1 } },
+          plugins: { legend: { display: false }, tooltip: { backgroundColor: "#FFFFFF", titleColor: "#12324A", bodyColor: "#334155", borderColor: "#DCE7F1", borderWidth: 1 } },
           scales: {
             x: { ticks: { color: chartText, maxRotation: 25, minRotation: 0, font: { family: "Inter", size: 10 } }, grid: { display: false }, border: { display: false } },
             y: { beginAtZero: true, ticks: { color: chartText, precision: 0, font: { family: "JetBrains Mono", size: 10 } }, grid: { color: gridColor }, border: { display: false } }
@@ -347,13 +435,13 @@
         type: "doughnut",
         data: {
           labels: ["Accepted", "Rejected"],
-          datasets: [{ data: [0, 0], backgroundColor: ["#10B981", "#F43F5E"], borderColor: "#1E293B", borderWidth: 4, hoverOffset: 5 }]
+          datasets: [{ data: [0, 0], backgroundColor: ["#0D9488", "#E11D48"], borderColor: "#FFFFFF", borderWidth: 4, hoverOffset: 5 }]
         },
         options: {
           maintainAspectRatio: false, cutout: "72%",
           plugins: {
             legend: { position: "bottom", labels: { color: chartText, usePointStyle: true, pointStyle: "circle", padding: 20, font: { family: "Inter", size: 11 } } },
-            tooltip: { backgroundColor: "#0F172A", titleColor: "#F8FAFC", bodyColor: "#CBD5E1", borderColor: "#334155", borderWidth: 1 }
+            tooltip: { backgroundColor: "#FFFFFF", titleColor: "#12324A", bodyColor: "#334155", borderColor: "#DCE7F1", borderWidth: 1 }
           }
         }
       });
@@ -361,7 +449,7 @@
 
     function updateCharts(logs, accepted, rejected) {
       const counts = Object.fromEntries(DEFECTS.map(defect => [defect, 0]));
-      logs.forEach(log => log.defect.forEach(defect => { counts[defect] += 1; }));
+      logs.forEach(log => log.defects.forEach(defect => { counts[defect] += 1; }));
       if (!chartAvailable) return counts;
       defectChart.data.datasets[0].data = DEFECTS.map(defect => counts[defect]);
       defectChart.update();
@@ -375,7 +463,7 @@
       if (!logs.length) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 5;
+        cell.colSpan = 6;
         cell.className = "empty";
         cell.textContent = "No inspection records are available for this shift.";
         row.append(cell);
@@ -384,26 +472,50 @@
       }
       logs.slice().reverse().forEach(log => {
         const row = document.createElement("tr");
-        const values = [
-          formatTimestamp(log.timestamp),
-          log.weight === null ? "—" : log.weight.toFixed(2),
-          log.status,
-          log.defect.length ? log.defect.map(defect => DEFECT_LABELS[defect]).join(", ") : (log.status === "PASS" ? "None" : "Unspecified anomaly"),
-          log.command
-        ];
-        values.forEach((value, index) => {
-          const cell = document.createElement("td");
-          if (index === 0 || index === 1 || index === 4) cell.className = "mono";
-          if (index === 2) {
+        const idCell = document.createElement("td");
+        idCell.className = "mono";
+        idCell.textContent = log.cartonId;
+        row.append(idCell);
+
+        const timestampCell = document.createElement("td");
+        timestampCell.textContent = formatTimestamp(log.timestamp);
+        row.append(timestampCell);
+
+        const weightCell = document.createElement("td");
+        weightCell.className = "mono";
+        weightCell.textContent = log.weight === null ? "—" : log.weight.toFixed(2);
+        row.append(weightCell);
+
+        const verdictCell = document.createElement("td");
+        const verdictBadge = document.createElement("span");
+        verdictBadge.className = `badge ${log.status.toLowerCase()}`;
+        verdictBadge.textContent = log.status;
+        verdictCell.append(verdictBadge);
+        row.append(verdictCell);
+
+        const defectsCell = document.createElement("td");
+        const defectList = document.createElement("div");
+        defectList.className = "defect-list";
+        if (log.defects.length) {
+          log.defects.forEach(defect => {
             const badge = document.createElement("span");
-            badge.className = `badge ${log.status.toLowerCase()}`;
-            badge.textContent = value;
-            cell.append(badge);
-          } else {
-            cell.textContent = value;
-          }
-          row.append(cell);
-        });
+            badge.className = `defect-chip ${defect}`;
+            badge.textContent = DEFECT_LABELS[defect];
+            defectList.append(badge);
+          });
+        } else {
+          const badge = document.createElement("span");
+          badge.className = `defect-chip ${log.status === "PASS" ? "none" : "unspecified"}`;
+          badge.textContent = log.status === "PASS" ? "None" : "Unspecified anomaly";
+          defectList.append(badge);
+        }
+        defectsCell.append(defectList);
+        row.append(defectsCell);
+
+        const commandCell = document.createElement("td");
+        commandCell.className = "mono";
+        commandCell.textContent = log.command;
+        row.append(commandCell);
         logBody.append(row);
       });
     }
@@ -412,6 +524,20 @@
       const recent = logs.slice(-15);
       const repeated = DEFECTS.filter(defect => counts[defect] >= 3)
         .sort((a, b) => counts[b] - counts[a]);
+      const pairCounts = new Map();
+      logs.forEach(log => {
+        const defects = [...new Set(log.defects)].sort();
+        for (let first = 0; first < defects.length; first += 1) {
+          for (let second = first + 1; second < defects.length; second += 1) {
+            const pair = `${defects[first]}|${defects[second]}`;
+            pairCounts.set(pair, (pairCounts.get(pair) || 0) + 1);
+          }
+        }
+      });
+      const recurringPairs = [...pairCounts.entries()]
+        .filter(([, occurrences]) => occurrences >= 2)
+        .map(([pair, occurrences]) => ({ defects: pair.split("|"), occurrences }))
+        .sort((a, b) => b.occurrences - a.occurrences);
       const readings = recent.map(log => log.weight).filter(value => value !== null);
       let varianceSignal = false;
       let coefficient = null;
@@ -426,12 +552,27 @@
       const summary = document.getElementById("diagnostic-summary");
       const recommendations = document.getElementById("recommendations");
       recommendations.replaceChildren();
-      if (repeated.length) {
+      if (repeated.length || recurringPairs.length) {
         const lead = repeated[0];
-        summary.textContent = `${repeated.map(defect => `${DEFECT_LABELS[defect]} (${counts[defect] || readings.length} observations)`).join("; ")} ${repeated.length === 1 ? "is" : "are"} recurring in the shift record. The pattern warrants a targeted line-side review; it does not, by itself, establish root cause.`;
+        const findings = [];
+        if (repeated.length) {
+          findings.push(`${repeated.map(defect => `${DEFECT_LABELS[defect]} (${counts[defect]} occurrences)`).join("; ")} recurring in the shift record.`);
+        }
+        if (recurringPairs.length) {
+          findings.push(`Recurring multi-defect combinations: ${recurringPairs.map(pair =>
+            `${pair.defects.map(defect => DEFECT_LABELS[defect]).join(" + ")} (${pair.occurrences} cartons)`
+          ).join("; ")}.`);
+        }
+        summary.textContent = `${findings.join(" ")} The pattern warrants a targeted line-side review; it does not, by itself, establish root cause.`;
         repeated.forEach(defect => {
           const item = document.createElement("li");
           item.textContent = `${DEFECT_LABELS[defect]} — ${recommendationsByDefect[defect]}`;
+          recommendations.append(item);
+        });
+        recurringPairs.forEach(pair => {
+          const item = document.createElement("li");
+          const [first, second] = pair.defects;
+          item.textContent = `${DEFECT_LABELS[first]} + ${DEFECT_LABELS[second]} co-occurred on ${pair.occurrences} cartons. Cross-check both maintenance paths and inspect whether the failures share a process step.`;
           recommendations.append(item);
         });
         if (varianceSignal) {
@@ -439,7 +580,7 @@
           item.textContent = `Gravimetric screening — coefficient of variation is ${(coefficient * 100).toFixed(1)}% across ${readings.length} recent valid readings; confirm against the product-specific control limits.`;
           recommendations.append(item);
         }
-        if (!counts[lead] && varianceSignal) summary.textContent = `Recent weight dispersion exceeds the 5% screening threshold. Confirm the condition using product-specific control limits and calibrated reference measurements.`;
+        if (lead && !counts[lead] && varianceSignal) summary.textContent = `Recent weight dispersion exceeds the 5% screening threshold. Confirm the condition using product-specific control limits and calibrated reference measurements.`;
       } else {
         summary.textContent = recent.length
           ? `No recurring anomaly pattern met the screening threshold in the latest ${recent.length} inspection records. Continue routine process surveillance.`
@@ -458,6 +599,13 @@
       document.getElementById("accepted-rate").textContent = `${percentage(accepted, logs.length)} of inspected units`;
       document.getElementById("rejected-rate").textContent = `${percentage(rejected, logs.length)} of inspected units`;
       document.getElementById("yield").textContent = percentage(accepted, logs.length);
+      const progress = (id, value) => {
+        document.getElementById(id).style.setProperty("--progress", `${value}%`);
+      };
+      progress("total-progress", logs.length ? Math.min(100, logs.length * 5) : 0);
+      progress("accepted-progress", logs.length ? accepted / logs.length * 100 : 0);
+      progress("rejected-progress", logs.length ? rejected / logs.length * 100 : 0);
+      progress("yield-progress", logs.length ? accepted / logs.length * 100 : 0);
       const latestWeight = logs.slice().reverse().find(log => log.weight !== null);
       const latestSpeed = logs.slice().reverse().find(log => log.speed !== null);
       document.getElementById("weight").textContent = latestWeight ? `${latestWeight.weight.toFixed(2)} g` : "—";
@@ -470,23 +618,25 @@
 
     async function refresh() {
       try {
-        const response = await fetch(databaseUrl(endpointInput.value), { cache: "no-store" });
+        const response = await fetch(databaseUrl(), { cache: "no-store" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         render(data);
-        setConnection("live", "LIVE SYNC ACTIVE", `Live feed updated at ${new Date().toLocaleTimeString("en-GB")}. Automatic polling interval: 3 seconds.`);
+        setConnection("live", "LIVE TELEMETRY CONNECTED", `Live feed updated at ${new Date().toLocaleTimeString("en-GB")}. Automatic polling interval: 3 seconds.`);
       } catch (error) {
         setConnection("error", "LIVE SYNC UNAVAILABLE", `Unable to retrieve telemetry: ${error.message}`);
       }
     }
 
     function exportCsv() {
-      const columns = ["timestamp", "status", "defect", "weight", "speed_sec", "tx_command"];
+      const columns = ["carton_id", "timestamp", "status", "defect", "defects", "weight", "speed_sec", "tx_command"];
       const escapeCsv = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
       const rows = currentLogs.map(log => [
+        log.cartonId,
         log.timestamp,
         log.status,
-        log.defect.length ? log.defect.join(",") : "none",
+        log.defects.length ? log.defects.join(", ") : "none",
+        log.defects.join(","),
         log.weight,
         log.speed,
         log.command
@@ -500,16 +650,6 @@
       URL.revokeObjectURL(url);
     }
 
-    document.getElementById("save-endpoint").addEventListener("click", () => {
-      try {
-        databaseUrl(endpointInput.value);
-        localStorage.setItem("qg_endpoint", endpointInput.value.trim());
-        setConnection("pending", "CONNECTING TO LIVE FEED", "Endpoint saved. Connecting to the Firebase Realtime Database.");
-        refresh();
-      } catch (error) {
-        setConnection("error", "ENDPOINT REQUIRED", error.message);
-      }
-    });
     document.getElementById("refresh").addEventListener("click", refresh);
     document.getElementById("export").addEventListener("click", exportCsv);
     document.getElementById("reset").addEventListener("click", () => {

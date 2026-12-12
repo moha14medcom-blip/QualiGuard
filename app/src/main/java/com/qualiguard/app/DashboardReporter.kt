@@ -1,7 +1,7 @@
 package com.qualiguard.app
 
-import android.content.Context
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -10,30 +10,21 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class DashboardReporter(context: Context) {
-    private val prefs = context.getSharedPreferences("qg_prefs", Context.MODE_PRIVATE)
+class DashboardReporter {
     private val executor = Executors.newSingleThreadExecutor()
 
-    init {
-        if (!prefs.contains(KEY_ENDPOINT)) {
-            prefs.edit().putString(KEY_ENDPOINT, DEFAULT_ENDPOINT).apply()
-        }
-    }
-
     fun report(status: String, reason: String, weight: Double?, speedSeconds: Int) {
-        val endpoint = prefs.getString(KEY_ENDPOINT, DEFAULT_ENDPOINT)?.trim().orEmpty()
-        if (endpoint.isBlank()) {
-            Log.w(TAG, "Dashboard reporting skipped: endpoint is blank")
-            return
-        }
-        val defects = listOf("no_straw", "deformed", "hole", "expired_date")
+        val defects = listOf("deformed", "no_straw", "hole", "expired_date")
             .filter { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) }
-        val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(",") ?: "none"
+        val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
         val normalizedStatus = if (status == "PASS") "PASS" else "REJECT"
+        val timestamp = Date()
         val payload = JSONObject()
-            .put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date()))
+            .put("carton_id", "QG-${timestamp.time}")
+            .put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(timestamp))
             .put("status", normalizedStatus)
             .put("defect", defect)
+            .put("defects", JSONArray(defects))
             .put("weight", weight ?: JSONObject.NULL)
             .put("speed_sec", speedSeconds)
             .put("tx_command", if (normalizedStatus == "PASS") "SERVO_PASS" else "SERVO_REJECT")
@@ -41,7 +32,7 @@ class DashboardReporter(context: Context) {
         executor.execute {
             var conn: HttpURLConnection? = null
             try {
-                conn = URL(firebaseEndpoint(endpoint)).openConnection() as HttpURLConnection
+                conn = URL(firebaseEndpoint(DEFAULT_ENDPOINT)).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"; conn.connectTimeout = 8000; conn.readTimeout = 8000; conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
@@ -61,7 +52,6 @@ class DashboardReporter(context: Context) {
     }
 
     companion object {
-        const val KEY_ENDPOINT = "dashboard_endpoint"
         const val DEFAULT_ENDPOINT = "https://firebaseio.com"
         private const val TAG = "DashboardReporter"
     }
