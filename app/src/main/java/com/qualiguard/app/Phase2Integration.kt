@@ -21,6 +21,7 @@ object Phase2Integration {
     private var bridge: Stm32Bridge? = null
     private var lastVerdict = ""
     private var weight: Double? = null
+    private var hardwareStartPending = false
     private var polling = false
     private var statusBadge: TextView? = null
     private var rxLine: TextView? = null
@@ -94,7 +95,12 @@ object Phase2Integration {
                     val startButton = activity.findViewById<Button>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))
                     if (startButton?.isEnabled == true) {
                         weight = receivedWeight?.takeIf { it > 0.0 }
-                        startButton.performClick()
+                        hardwareStartPending = true
+                        try {
+                            startButton.performClick()
+                        } finally {
+                            hardwareStartPending = false
+                        }
                     }
                 }
             },
@@ -109,12 +115,8 @@ object Phase2Integration {
         if (attached !== activity) attach(activity) else bridge?.scan()
     }
 
-    fun startManualInspection(activity: Activity) {
-        val startButton = activity.findViewById<Button>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))
-        if (startButton?.isEnabled == true) {
-            weight = null
-            startButton.performClick()
-        }
+    fun onStartButtonClicked() {
+        if (!hardwareStartPending) weight = null
     }
 
     private fun updateStatus(status: String) {

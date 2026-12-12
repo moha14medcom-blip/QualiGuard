@@ -43,7 +43,7 @@
         android:id="@+id/reportCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_above="@id/btnManualStart"
+        android:layout_above="@id/btnStart"
         android:layout_margin="12dp"
         android:background="@drawable/bg_card"
         android:orientation="vertical"
@@ -75,7 +75,7 @@
     </LinearLayout>
 
     <Button
-        android:id="@+id/btnManualStart"
+        android:id="@+id/btnStart"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
@@ -89,12 +89,6 @@
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:textStyle="bold"
-        android:contentDescription="Start the three-angle carton inspection manually" />
-
-    <!-- Triggered by STM32 or the manual start button. -->
-    <Button
-        android:id="@+id/btnStart"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:visibility="gone" />
+        android:contentDescription="Start the three-angle carton inspection manually"
+        android:visibility="visible" />
 </RelativeLayout>

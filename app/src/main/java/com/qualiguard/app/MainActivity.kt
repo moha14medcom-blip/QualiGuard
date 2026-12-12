@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etDelay3: EditText
     private lateinit var etApiKey: EditText
     private lateinit var btnStart: Button
-    private lateinit var btnManualStart: Button
     private lateinit var btnReset: Button
     private lateinit var tvCountdown: TextView
     private lateinit var tvSession: TextView
@@ -106,7 +105,6 @@ class MainActivity : AppCompatActivity() {
         etDelay3 = findViewById(R.id.etDelay3)
         etApiKey = findViewById(R.id.etGeminiKey)
         btnStart = findViewById(R.id.btnStart)
-        btnManualStart = findViewById(R.id.btnManualStart)
         btnReset = findViewById(R.id.btnReset)
         tvCountdown = findViewById(R.id.tvCountdown)
         tvSession = findViewById(R.id.tvSession)
@@ -133,8 +131,12 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), CAMERA_CODE)
         }
 
-        btnStart.setOnClickListener { if (!isRunning) startThreeShotSequence() }
-        btnManualStart.setOnClickListener { Phase2Integration.startManualInspection(this) }
+        btnStart.setOnClickListener {
+            if (!isRunning) {
+                Phase2Integration.onStartButtonClicked()
+                startThreeShotSequence()
+            }
+        }
         btnReset.setOnClickListener { resetCounters() }
     }
 
@@ -272,7 +274,6 @@ class MainActivity : AppCompatActivity() {
 
         isRunning = true
         btnStart.isEnabled = false
-        btnManualStart.isEnabled = false
         capturedFrames.forEach { it.recycle() }
         capturedFrames.clear()
         reportCard.visibility = View.GONE
@@ -596,7 +597,6 @@ class MainActivity : AppCompatActivity() {
             setTorch(false)
             isRunning = false
             btnStart.isEnabled = true
-            btnManualStart.isEnabled = true
             tvCountdown.visibility = View.GONE
             reportCard.visibility = View.VISIBLE
 
