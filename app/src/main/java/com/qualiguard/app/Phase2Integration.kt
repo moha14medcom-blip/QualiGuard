@@ -85,7 +85,7 @@ object Phase2Integration {
                 input.addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        label.text = "Shot ${index + 1}: ${s.orEmpty()}s"
+                        label.text = "Shot ${index + 1}: ${s?.toString().orEmpty()}s"
                     }
                     override fun afterTextChanged(s: android.text.Editable?) = Unit
                 })
