@@ -145,6 +145,8 @@ object Phase2Integration {
         if (!hardwareStartPending) weight = null
     }
 
+    fun currentWeight(): Double? = weight?.takeIf { it > 0.0 }
+
     private fun updateStatus(status: String) {
         statusBadge?.apply {
             text = status
@@ -165,7 +167,10 @@ object Phase2Integration {
             if (!reportVisible) lastVerdict = ""
             if (reportVisible && result in setOf("PASS", "REJECT", "CARTON NOT DETECTED") && result != lastVerdict) {
                 lastVerdict = result
-                val status = if (result == "PASS") "PASS" else "REJECT"
+                val measuredWeight = weight?.takeIf { it > 0.0 }
+                val weightInRange = measuredWeight == null ||
+                    (measuredWeight >= 215.0 && measuredWeight <= 220.0)
+                val status = if (result == "PASS" && weightInRange) "PASS" else "REJECT"
                 bridge?.sendVerdict(status == "PASS")
                 val details = activity.findViewById<TextView>(activity.resources.getIdentifier("tvStructureResult", "id", activity.packageName))?.text?.toString().orEmpty()
                 DashboardReporter().report(status, details, weight)

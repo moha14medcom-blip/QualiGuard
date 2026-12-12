@@ -89,9 +89,9 @@ class MainActivity : AppCompatActivity() {
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
         const val GEMINI_MAX_DIM = 1024
-        const val GEMINI_JPEG_QUALITY = 92
+        const val GEMINI_JPEG_QUALITY = 90
         const val MIN_CONFIDENCE = 0.25f
-        const val ROBO_CONF = 0.65f
+        const val ROBO_CONF = 0.35f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -436,7 +436,6 @@ class MainActivity : AppCompatActivity() {
             var roboHoleHigh = false
             var roboDeformedHigh = false
             var roboNoStrawHigh = false
-            var roboExpiredDateHigh = false
             var roboCartonDetected = false
             var roboGoodAngles = 0
 
@@ -455,7 +454,7 @@ class MainActivity : AppCompatActivity() {
                     val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
                     if (p.confidence >= MIN_CONFIDENCE && label in setOf(
                             "hole", "puncture", "hole_or_puncture", "deformed", "deformation", "deformed_carton",
-                            "no_straw", "nostraw", "missing_straw", "expired_date", "expired", "date_expired", "good"
+                            "no_straw", "nostraw", "missing_straw", "good"
                         )) {
                         roboCartonDetected = true
                     }
@@ -464,7 +463,6 @@ class MainActivity : AppCompatActivity() {
                             "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
                             "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
                             "no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
-                            "expired_date", "expired", "date_expired" -> roboExpiredDateHigh = true
                             "good" -> angleHasGood = true
                         }
                     }
@@ -527,13 +525,12 @@ class MainActivity : AppCompatActivity() {
             // to PASS. Any defect or uncertain/missing Roboflow result conservatively REJECTS.
             val inspection = gemini ?: run {
                 val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
-                    !roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh && !roboExpiredDateHigh
+                    !roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh
                 GeminiVerdict(
                     cartonPresent = roboCartonDetected,
                     deformed = roboDeformedHigh,
                     hole = roboHoleHigh,
                     noStraw = roboNoStrawHigh,
-                    expiredDate = roboExpiredDateHigh,
                     noCarton = !roboCartonDetected,
                     reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
                         "Roboflow fallback: defect detected or result uncertain; inspection rejected."
@@ -541,11 +538,22 @@ class MainActivity : AppCompatActivity() {
             }
             val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
 
+            val weight = Phase2Integration.currentWeight()
+            val weightDefects = mutableListOf<String>()
+            if (weight != null && weight > 0.0) {
+                if (weight < 215.0) weightDefects.add("underweight")
+                if (weight > 220.0) weightDefects.add("overweight")
+            }
+
             // Only classify an empty frame when neither vision model found a carton.
             if (!roboCartonDetected && (!inspection.cartonPresent || inspection.noCarton)) {
+                val classification = mutableListOf("no_carton")
+                classification.addAll(weightDefects)
                 finishOnUi(
                     "REJECT",
-                    "Classification: no_carton\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles. Please check the load-cell trigger, UART noise, and upstream conveyor.",
+                    "Classification: ${classification.joinToString(" + ")}\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles." +
+                        (weightDefects.firstOrNull()?.let { "\nWeight defect: $it" }.orEmpty()) +
+                        "\nPlease check the load-cell trigger, UART noise, and upstream conveyor.",
                     R.drawable.bg_badge_reject,
                     annotatedList,
                     debugLine
@@ -560,16 +568,17 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Strict mutual exclusion: defects NEVER mix with good.
-            val detected = listOf("deformed", "no_straw", "hole", "expired_date")
-                .filter { defect ->
+            val detected = mutableListOf<String>()
+            listOf("deformed", "no_straw", "hole")
+                .forEach { defect ->
                     when (defect) {
-                        "deformed" -> inspection.deformed || roboDeformedHigh
-                        "no_straw" -> inspection.noStraw || roboNoStrawHigh
-                        "hole" -> inspection.hole || roboHoleHigh
-                        "expired_date" -> inspection.expiredDate || roboExpiredDateHigh
-                        else -> false
+                        "deformed" -> if (inspection.deformed || roboDeformedHigh) detected.add(defect)
+                        "no_straw" -> if (inspection.noStraw || roboNoStrawHigh) detected.add(defect)
+                        "hole" -> if (inspection.hole || roboHoleHigh) detected.add(defect)
                     }
                 }
+            // Merge unique optical and gravimetric defects into the final verdict.
+            weightDefects.forEach { if (it !in detected) detected.add(it) }
 
             val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
                 (frames.isEmpty() || roboGoodAngles != frames.size)

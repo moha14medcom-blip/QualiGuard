@@ -12,7 +12,6 @@ data class GeminiVerdict(
     val deformed: Boolean,
     val hole: Boolean,
     val noStraw: Boolean,
-    val expiredDate: Boolean,
     val noCarton: Boolean,
     val reason: String
 )
@@ -23,11 +22,14 @@ object GeminiClient {
     private const val READ_TIMEOUT_MS = 45_000
     private const val PROMPT = "You are an industrial quality control vision inspector for Tetra Pak milk cartons. " +
         "Inspect all 3 camera angles of the SAME milk carton carefully and combine evidence across angles. " +
-        "List ALL defects present, not just the most obvious one. Crushing, denting, bending, or structural damage means deformed=true. " +
-        "Any hole, tear, puncture, or leakage means hole=true. Check every angle for a straw; set no_straw=true only when absent in all visible angles. " +
-        "Read the printed expiration date when visible; set expired_date=true only when it is expired or invalid. " +
+        "Evaluate angle 1, angle 2, and angle 3 independently for each of these three defects: deformed, no_straw, and hole. " +
+        "For deformed, independently judge whether crushing, denting, bending, or structural damage is visible at any angle. " +
+        "For no_straw, independently judge whether the straw is absent or clearly missing at any angle. " +
+        "For hole, independently judge whether a hole, tear, puncture, or leakage is visible at any angle. " +
+        "Return explicit booleans for deformed, no_straw, and hole. Merge all unique confirmed defect codes across all 3 angles and set each boolean true if that defect is confirmed at any angle. " +
+        "Do not infer one optical defect from another; use the 3-point independent checklist. " +
         "If no milk carton is visible in any angle, set carton_present=false and no_carton=true. " +
-        "Return ONLY JSON: {\"carton_present\":boolean,\"deformed\":boolean,\"hole\":boolean,\"no_straw\":boolean,\"expired_date\":boolean,\"no_carton\":boolean,\"defects\":[\"deformed\",\"hole\",\"no_straw\",\"expired_date\",\"no_carton\"],\"reason\":\"short English explanation\"}. " +
+        "Return ONLY JSON: {\"carton_present\":boolean,\"deformed\":boolean,\"hole\":boolean,\"no_straw\":boolean,\"no_carton\":boolean,\"defects\":[\"deformed\",\"hole\",\"no_straw\",\"no_carton\"],\"reason\":\"short English explanation\"}. " +
         "The defects array must contain every applicable defect code and no others."
 
     fun inspect(jpegList: List<ByteArray>, apiKey: String): GeminiVerdict {
@@ -79,7 +81,6 @@ object GeminiClient {
             deformed = verdict.optBoolean("deformed", false) || "deformed" in listed,
             hole = verdict.optBoolean("hole", false) || "hole" in listed,
             noStraw = verdict.optBoolean("no_straw", false) || "no_straw" in listed,
-            expiredDate = verdict.optBoolean("expired_date", false) || "expired_date" in listed,
             noCarton = noCarton,
             reason = verdict.optString("reason", "").trim()
         )

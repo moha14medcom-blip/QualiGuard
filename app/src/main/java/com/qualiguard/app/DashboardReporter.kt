@@ -14,12 +14,22 @@ class DashboardReporter {
     private val executor = Executors.newSingleThreadExecutor()
 
     fun report(status: String, reason: String, weight: Double?) {
-        val defects = listOf("deformed", "no_straw", "hole", "expired_date", "no_carton")
+        val defects = listOf("deformed", "no_straw", "hole", "no_carton")
             .filter { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) }
-        val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
-        val normalizedStatus = if (status == "PASS") "PASS" else "REJECT"
-        val timestamp = Date()
+            .toMutableList()
         val measuredWeight = weight?.takeIf { it > 0.0 }
+        if (measuredWeight != null && measuredWeight < 215.0 && "underweight" !in defects) defects.add("underweight")
+        if (measuredWeight != null && measuredWeight > 220.0 && "overweight" !in defects) defects.add("overweight")
+        val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
+        val weightPass = measuredWeight == null || (measuredWeight >= 215.0 && measuredWeight <= 220.0)
+        val normalizedStatus = if (status == "PASS" && weightPass) "PASS" else "REJECT"
+        val weightStatus = when {
+            measuredWeight == null -> "UNWEIGHED_OR_TOO_LIGHT"
+            measuredWeight < 215.0 -> "UNDERWEIGHT"
+            measuredWeight > 220.0 -> "OVERWEIGHT"
+            else -> "IN_RANGE"
+        }
+        val timestamp = Date()
         val payload = JSONObject()
             .put("carton_id", "QG-${timestamp.time}")
             .put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(timestamp))
@@ -27,7 +37,7 @@ class DashboardReporter {
             .put("defect", defect)
             .put("defects", JSONArray(defects))
             .put("weight", measuredWeight ?: JSONObject.NULL)
-            .put("weight_status", if (measuredWeight == null) "UNWEIGHED_OR_TOO_LIGHT" else "WEIGHED")
+            .put("weight_status", weightStatus)
             .put("tx_command", if (normalizedStatus == "PASS") "SERVO_PASS" else "SERVO_REJECT")
             .toString()
         executor.execute {

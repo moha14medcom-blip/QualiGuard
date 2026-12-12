@@ -207,7 +207,8 @@
     .defect-chip.no_straw { color: #155E95; border-color: #BFDBFE; background: #EFF6FF; }
     .defect-chip.deformed { color: #A16207; border-color: #FDE68A; background: #FFFBEB; }
     .defect-chip.hole { color: #BE123C; border-color: #FECDD3; background: #FFF1F2; }
-    .defect-chip.expired_date { color: #7E22CE; border-color: #E9D5FF; background: #FAF5FF; }
+    .defect-chip.underweight { color: #92400E; border-color: #FED7AA; background: #FFF7ED; }
+    .defect-chip.overweight { color: #9F1239; border-color: #FDA4AF; background: #FFF1F2; }
     .defect-chip.gravimetric_variance, .defect-chip.unspecified { color: #B45309; border-color: #FCD34D; background: #FFFBEB; }
     .defect-chip.none { color: #52677A; border-color: #DCE7F1; background: #F4F7FA; }
     .empty { color: #718497; }
@@ -408,12 +409,13 @@
     const POLL_INTERVAL_MS = 3000;
     const SETTINGS_STORAGE_KEY = "qg_dashboard_settings";
     const DEFAULT_SETTINGS = { alertThreshold: 3, analysisWindow: 10, audibleBeep: false };
-    const DEFECTS = ["no_straw", "deformed", "hole", "expired_date", "no_carton", "gravimetric_variance"];
+    const DEFECTS = ["no_straw", "deformed", "hole", "underweight", "overweight", "no_carton", "gravimetric_variance"];
     const DEFECT_LABELS = {
       no_straw: "No straw",
       deformed: "Deformed carton",
       hole: "Hole or puncture",
-      expired_date: "Expired date",
+      underweight: "Underweight",
+      overweight: "Overweight",
       no_carton: "No Carton Detected in Frame",
       gravimetric_variance: "Gravimetric variance"
     };
@@ -421,7 +423,8 @@
       no_straw: "Inspect straw magazine replenishment, feed-path obstruction, applicator alignment, and placement timing.",
       deformed: "Review forming pressure, guide-rail alignment, conveyor transfer impacts, and carton blank condition.",
       hole: "Verify sealing-jaw temperature, dwell time, pressure uniformity, jaw cleanliness, and seal alignment.",
-      expired_date: "Check printer ink or ribbon condition, printhead cleanliness, clock synchronization, and registration-sensor timing.",
+      underweight: "Verify fill volume, upstream dosing calibration, product temperature, and load-cell trigger stability.",
+      overweight: "Check fill-system overrun, dosing-valve closing response, product temperature, and load-cell calibration.",
       no_carton: "Check for a false load-cell trigger, electrical noise on the UART line, and an upstream conveyor jam preventing cartons from reaching the camera.",
       gravimetric_variance: "Verify the load-cell zero and calibration, inspect vibration isolation, and assess fill-system stability."
     };
@@ -547,9 +550,7 @@
             "deformed_carton": "deformed",
             "hole_or_puncture": "hole",
             "missing_straw": "no_straw",
-            "nostraw": "no_straw",
-            "expired": "expired_date",
-            "date_expired": "expired_date"
+            "nostraw": "no_straw"
           }[defect] || defect))
           .filter(defect => DEFECTS.includes(defect))
       );
@@ -558,13 +559,16 @@
       });
       const rawWeight = record.weight;
       const parsedWeight = rawWeight === null || rawWeight === undefined || rawWeight === "" ? null : Number(rawWeight);
+      const measuredWeight = parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
+      if (measuredWeight !== null && measuredWeight < 215.0) detected.add("underweight");
+      if (measuredWeight !== null && measuredWeight > 220.0) detected.add("overweight");
       return {
         cartonId: String(record.carton_id || record.cartonId || record.firebase_key || "—"),
         timestamp: record.timestamp || "",
         timestampMs: timestampValue(record.timestamp),
         status: status === "PASS" ? "PASS" : "REJECT",
         defects: [...detected],
-        weight: parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null,
+        weight: measuredWeight,
         command: String(record.tx_command || (status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
       };
     }
@@ -607,7 +611,7 @@
         type: "bar",
         data: {
           labels: DEFECTS.map(defect => DEFECT_LABELS[defect]),
-          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#BE123C", "#0D9488"], borderRadius: 7, maxBarThickness: 42 }]
+          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#BE123C", "#7C3AED", "#0D9488", "#64748B"], borderRadius: 7, maxBarThickness: 42 }]
         },
         options: {
           maintainAspectRatio: false,
