@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 
 object Phase2Integration {
+    private val defaultShotDelays = listOf(2, 9, 12)
     private val handler = Handler(Looper.getMainLooper())
     private var attached: Activity? = null
     private var bridge: Stm32Bridge? = null
@@ -54,10 +55,16 @@ object Phase2Integration {
                 setPadding(2, 0, 2, 0); setOnClickListener { action() }
                 bar.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
+            fun setDelay(index: Int, seconds: Int) {
+                val name = listOf("etDelay1", "etDelay2", "etDelay3")[index]
+                activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.setText(seconds.toString())
+            }
             fun setDelays(seconds: Int) = listOf("etDelay1", "etDelay2", "etDelay3").forEach { name ->
                 activity.findViewById<EditText>(activity.resources.getIdentifier(name, "id", activity.packageName))?.setText(seconds.toString())
             }
-            listOf(2, 9, 12).forEach { seconds -> button("${seconds}s") { setDelays(seconds) } }
+            defaultShotDelays.forEachIndexed { index, seconds ->
+                button("S${index + 1} ${seconds}s") { setDelay(index, seconds) }
+            }
             button("Custom") {
                 val field = EditText(activity).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; hint = "Seconds" }
                 AlertDialog.Builder(activity).setTitle("Manual capture delay").setView(field)
@@ -82,10 +89,13 @@ object Phase2Integration {
         bridge = Stm32Bridge(
             activity.applicationContext,
             onStart = { receivedWeight ->
-                weight = receivedWeight?.takeIf { it > 0.0 }
                 handler.post {
                     if (activity.isFinishing) return@post
-                    activity.findViewById<View>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))?.performClick()
+                    val startButton = activity.findViewById<Button>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))
+                    if (startButton?.isEnabled == true) {
+                        weight = receivedWeight?.takeIf { it > 0.0 }
+                        startButton.performClick()
+                    }
                 }
             },
             onStatus = ::updateStatus,
@@ -97,6 +107,14 @@ object Phase2Integration {
     /** Called from MainActivity.onResume so an already-attached USB device is rediscovered. */
     fun onResume(activity: Activity) {
         if (attached !== activity) attach(activity) else bridge?.scan()
+    }
+
+    fun startManualInspection(activity: Activity) {
+        val startButton = activity.findViewById<Button>(activity.resources.getIdentifier("btnStart", "id", activity.packageName))
+        if (startButton?.isEnabled == true) {
+            weight = null
+            startButton.performClick()
+        }
     }
 
     private fun updateStatus(status: String) {

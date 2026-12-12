@@ -243,6 +243,24 @@
     .yield-chart { max-width: 360px; }
     .weight-status { display: inline-flex; max-width: 220px; white-space: normal; border: 1px solid #F3D28A; border-radius: 9px; padding: 7px 9px; color: #8A5A00; background: #FFF8E7; font-family: "Inter", sans-serif; font-size: .68rem; font-weight: 700; line-height: 1.4; }
     .weight-good { color: #08786F; border-color: #9ADBD0; background: #E7F7F3; }
+    .danger-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; border: 1px solid #FDA4AF; border-left: 5px solid #BE123C; border-radius: 12px; padding: 13px 16px; color: #881337; background: #FFF1F2; font-size: .85rem; line-height: 1.5; }
+    .danger-banner strong { flex: 0 0 auto; font-size: .82rem; letter-spacing: .04em; }
+    .danger-banner[hidden] { display: none; }
+    .primary-recommendation { margin-top: 12px; border: 1px solid #9CCBE2; border-left: 5px solid #155E95; border-radius: 11px; padding: 13px 15px; background: #EAF5FB; }
+    .recommendation-badge { display: inline-flex; border-radius: 999px; padding: 4px 8px; color: #FFFFFF; background: #155E95; font-size: .62rem; font-weight: 700; letter-spacing: .08em; }
+    .primary-recommendation p { margin: 8px 0 0; color: #12324A; font-size: 1.1rem; font-weight: 700; line-height: 1.5; }
+    .ai-disclaimer { margin: 12px 0 0; color: #718497; font-size: .78rem; line-height: 1.5; }
+    .defect-chip.no_carton { color: #BE123C; border-color: #FDA4AF; background: #FFF1F2; }
+    .settings-modal { width: min(440px, calc(100% - 32px)); border: 1px solid #D8E6F0; border-radius: 16px; padding: 0; color: #334155; background: #FFFFFF; box-shadow: 0 24px 70px rgba(15, 41, 64, .3); }
+    .settings-modal::backdrop { background: rgba(15, 35, 54, .48); }
+    .settings-content { padding: 22px; }
+    .settings-content h2 { margin: 0; color: #163B56; }
+    .settings-fields { display: grid; gap: 15px; margin: 20px 0; }
+    .settings-fields label { display: grid; gap: 7px; color: #40586B; font-size: .78rem; font-weight: 600; }
+    .settings-fields input[type="number"] { color: #12324A; background: #F7FAFC; font-family: "Inter", sans-serif; }
+    .settings-fields .checkbox-setting { display: flex; align-items: center; gap: 9px; }
+    .settings-fields input[type="checkbox"] { width: 17px; height: 17px; accent-color: #155E95; }
+    .settings-actions { display: flex; justify-content: flex-end; gap: 8px; }
     @media (max-width: 1120px) {
       .hero { grid-template-columns: auto minmax(0, 1fr); }
       .hero-controls { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; justify-items: start; }
@@ -287,11 +305,15 @@
         </div>
         <div class="hero-actions" aria-label="Dashboard controls">
           <button id="refresh" class="button">Refresh</button>
+          <button id="settings" class="button">Settings</button>
           <button id="export" class="button primary">Export CSV</button>
           <button id="reset" class="button danger">Reset Shift</button>
         </div>
       </div>
     </header>
+    <div id="danger-banner" class="danger-banner" role="alert" aria-live="assertive" hidden>
+      <strong>DANGER ALERT</strong><span id="danger-message"></span>
+    </div>
     <p id="status-line" class="status-line">Polling Firebase Realtime Database every 3 seconds.</p>
 
     <section class="grid kpi-grid" aria-label="Executive quality indicators">
@@ -333,7 +355,12 @@
         <div class="diagnostic-content">
           <div class="diagnostic-summary">
             <p id="diagnostic-summary">Awaiting inspection records for process-pattern analysis.</p>
+            <div class="primary-recommendation">
+              <span class="recommendation-badge">RECOMMENDED ACTION</span>
+              <p id="primary-recommendation">Awaiting recent inspection records.</p>
+            </div>
             <ul id="recommendations" class="recommendations"></ul>
+            <p class="ai-disclaimer">AI-generated prediction based on recent defect patterns; verify physically before line intervention.</p>
           </div>
           <div class="method-note"><strong>Engineering interpretation</strong>Screening indicators are not confirmed causal findings. Validate proposed interventions against line-side evidence, calibration records, and controlled maintenance procedures.</div>
         </div>
@@ -354,17 +381,40 @@
     </section>
     <footer class="footer">QualiGuard · Luxor STEM School · Grade 12 · Group 15306</footer>
   </main>
+  <dialog id="settings-modal" class="settings-modal" aria-labelledby="settings-title">
+    <form id="settings-form" class="settings-content">
+      <h2 id="settings-title">Dashboard Settings</h2>
+      <div class="settings-fields">
+        <label for="alert-threshold">Recurring Defect Alert Threshold (occurrences)
+          <input id="alert-threshold" type="number" min="1" max="100" step="1" required>
+        </label>
+        <label for="analysis-window">Rolling Analysis Window Size (cartons)
+          <input id="analysis-window" type="number" min="1" max="100" step="1" required>
+        </label>
+        <label class="checkbox-setting" for="audible-beep">
+          <input id="audible-beep" type="checkbox"> Audible Danger Beep
+        </label>
+      </div>
+      <div class="settings-actions">
+        <button id="settings-cancel" class="button" type="button">Cancel</button>
+        <button class="button primary" type="submit">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
 
   <script>
     "use strict";
     const DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/factory_logs.json";
     const POLL_INTERVAL_MS = 3000;
-    const DEFECTS = ["no_straw", "deformed", "hole", "expired_date", "gravimetric_variance"];
+    const SETTINGS_STORAGE_KEY = "qg_dashboard_settings";
+    const DEFAULT_SETTINGS = { alertThreshold: 3, analysisWindow: 10, audibleBeep: false };
+    const DEFECTS = ["no_straw", "deformed", "hole", "expired_date", "no_carton", "gravimetric_variance"];
     const DEFECT_LABELS = {
       no_straw: "No straw",
       deformed: "Deformed carton",
       hole: "Hole or puncture",
       expired_date: "Expired date",
+      no_carton: "No Carton Detected in Frame",
       gravimetric_variance: "Gravimetric variance"
     };
     const recommendationsByDefect = {
@@ -372,17 +422,98 @@
       deformed: "Review forming pressure, guide-rail alignment, conveyor transfer impacts, and carton blank condition.",
       hole: "Verify sealing-jaw temperature, dwell time, pressure uniformity, jaw cleanliness, and seal alignment.",
       expired_date: "Check printer ink or ribbon condition, printhead cleanliness, clock synchronization, and registration-sensor timing.",
+      no_carton: "Check for a false load-cell trigger, electrical noise on the UART line, and an upstream conveyor jam preventing cartons from reaching the camera.",
       gravimetric_variance: "Verify the load-cell zero and calibration, inspect vibration isolation, and assess fill-system stability."
     };
     const connection = document.getElementById("connection");
     const connectionLabel = document.getElementById("connection-label");
     const statusLine = document.getElementById("status-line");
     const logBody = document.getElementById("log-body");
+    let settings = loadSettings();
     let shiftStartedAt = Number(localStorage.getItem("qg_shift_started_at") || 0);
     let currentLogs = [];
     let defectChart;
     let yieldChart;
     let chartAvailable = false;
+    let lastDangerSignature = "";
+    let audioContext = null;
+
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || "{}");
+        return {
+          alertThreshold: Number.isInteger(saved.alertThreshold) ? Math.min(100, Math.max(1, saved.alertThreshold)) : DEFAULT_SETTINGS.alertThreshold,
+          analysisWindow: Number.isInteger(saved.analysisWindow) ? Math.min(100, Math.max(1, saved.analysisWindow)) : DEFAULT_SETTINGS.analysisWindow,
+          audibleBeep: saved.audibleBeep === true
+        };
+      } catch {
+        return { ...DEFAULT_SETTINGS };
+      }
+    }
+
+    function showSettings() {
+      document.getElementById("alert-threshold").value = String(settings.alertThreshold);
+      document.getElementById("analysis-window").value = String(settings.analysisWindow);
+      document.getElementById("audible-beep").checked = settings.audibleBeep;
+      document.getElementById("settings-modal").showModal();
+    }
+
+    function saveSettings(event) {
+      event.preventDefault();
+      const alertThreshold = Number(document.getElementById("alert-threshold").value);
+      const analysisWindow = Number(document.getElementById("analysis-window").value);
+      if (!Number.isInteger(alertThreshold) || alertThreshold < 1 || alertThreshold > 100 ||
+          !Number.isInteger(analysisWindow) || analysisWindow < 1 || analysisWindow > 100) return;
+      settings = {
+        alertThreshold,
+        analysisWindow,
+        audibleBeep: document.getElementById("audible-beep").checked
+      };
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+      if (settings.audibleBeep && window.AudioContext) {
+        audioContext ||= new AudioContext();
+        audioContext.resume();
+      }
+      document.getElementById("settings-modal").close();
+      if (currentLogs.length) render(recordList(currentLogs));
+    }
+
+    function playDangerBeep() {
+      if (!settings.audibleBeep || !window.AudioContext) return;
+      audioContext ||= new AudioContext();
+      if (audioContext.state === "suspended") audioContext.resume();
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, audioContext.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + 0.28);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start();
+      oscillator.stop(audioContext.currentTime + 0.3);
+    }
+
+    function renderDangerAlert(logs) {
+      const windowLogs = logs.slice(-settings.analysisWindow);
+      const counts = Object.fromEntries(DEFECTS.map(defect => [defect, 0]));
+      windowLogs.forEach(log => log.defects.forEach(defect => { counts[defect] += 1; }));
+      const alerts = DEFECTS.filter(defect => counts[defect] > settings.alertThreshold)
+        .sort((a, b) => counts[b] - counts[a]);
+      const banner = document.getElementById("danger-banner");
+      if (!alerts.length) {
+        banner.hidden = true;
+        lastDangerSignature = "";
+        return;
+      }
+      const signature = alerts.map(defect => `${defect}:${counts[defect]}`).join("|");
+      document.getElementById("danger-message").textContent =
+        `${alerts.map(defect => `${DEFECT_LABELS[defect]} (${counts[defect]})`).join("; ")} exceeded the threshold of ${settings.alertThreshold} in the latest ${windowLogs.length} cartons.`;
+      banner.hidden = false;
+      if (signature !== lastDangerSignature) playDangerBeep();
+      lastDangerSignature = signature;
+    }
 
     function databaseUrl() {
       return DEFAULT_ENDPOINT;
@@ -476,7 +607,7 @@
         type: "bar",
         data: {
           labels: DEFECTS.map(defect => DEFECT_LABELS[defect]),
-          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#0D9488"], borderRadius: 7, maxBarThickness: 42 }]
+          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#BE123C", "#0D9488"], borderRadius: 7, maxBarThickness: 42 }]
         },
         options: {
           maintainAspectRatio: false,
@@ -599,12 +730,14 @@
       });
     }
 
-    function renderDiagnostics(logs, counts) {
-      const recent = logs.slice(-15);
-      const repeated = DEFECTS.filter(defect => counts[defect] >= 3)
+    function renderDiagnostics(logs) {
+      const recent = logs.slice(-settings.analysisWindow);
+      const counts = Object.fromEntries(DEFECTS.map(defect => [defect, 0]));
+      recent.forEach(log => log.defects.forEach(defect => { counts[defect] += 1; }));
+      const repeated = DEFECTS.filter(defect => counts[defect] > settings.alertThreshold)
         .sort((a, b) => counts[b] - counts[a]);
       const pairCounts = new Map();
-      logs.forEach(log => {
+      recent.forEach(log => {
         const defects = [...new Set(log.defects)].sort();
         for (let first = 0; first < defects.length; first += 1) {
           for (let second = first + 1; second < defects.length; second += 1) {
@@ -629,13 +762,22 @@
       if (varianceSignal && !repeated.includes("gravimetric_variance")) repeated.push("gravimetric_variance");
 
       const summary = document.getElementById("diagnostic-summary");
+      const primaryRecommendation = document.getElementById("primary-recommendation");
       const recommendations = document.getElementById("recommendations");
       recommendations.replaceChildren();
-      if (repeated.length || recurringPairs.length) {
-        const lead = repeated[0];
+      if (repeated.length || recurringPairs.length || counts.no_carton) {
+        const lead = repeated[0] || (counts.no_carton ? "no_carton" : null);
         const findings = [];
         if (repeated.length) {
-          findings.push(`${repeated.map(defect => `${DEFECT_LABELS[defect]} (${counts[defect]} occurrences)`).join("; ")} recurring in the shift record.`);
+          findings.push(`${repeated.map(defect => {
+            if (defect === "gravimetric_variance" && !counts[defect] && varianceSignal) {
+              return `${DEFECT_LABELS[defect]} (CV ${(coefficient * 100).toFixed(1)}% across ${readings.length} valid readings)`;
+            }
+            return `${DEFECT_LABELS[defect]} (${counts[defect]} occurrences)`;
+          }).join("; ")} recurring within the latest ${recent.length} cartons.`);
+        }
+        if (counts.no_carton && !repeated.includes("no_carton")) {
+          findings.push(`${DEFECT_LABELS.no_carton}: ${counts.no_carton} recent ${counts.no_carton === 1 ? "inspection" : "inspections"}.`);
         }
         if (recurringPairs.length) {
           findings.push(`Recurring multi-defect combinations: ${recurringPairs.map(pair =>
@@ -643,7 +785,11 @@
           ).join("; ")}.`);
         }
         summary.textContent = `${findings.join(" ")} The pattern warrants a targeted line-side review; it does not, by itself, establish root cause.`;
-        repeated.forEach(defect => {
+        primaryRecommendation.textContent = lead
+          ? recommendationsByDefect[lead]
+          : `Cross-check ${recurringPairs[0].defects.map(defect => DEFECT_LABELS[defect]).join(" + ")} maintenance paths and inspect whether the failures share a process step.`;
+        const advisedDefects = [...new Set([...repeated, ...(counts.no_carton && !repeated.includes("no_carton") ? ["no_carton"] : [])])];
+        advisedDefects.forEach(defect => {
           const item = document.createElement("li");
           item.textContent = `${DEFECT_LABELS[defect]} — ${recommendationsByDefect[defect]}`;
           recommendations.append(item);
@@ -661,8 +807,9 @@
         }
         if (lead && !counts[lead] && varianceSignal) summary.textContent = `Recent weight dispersion exceeds the 5% screening threshold. Confirm the condition using product-specific control limits and calibrated reference measurements.`;
       } else {
+        primaryRecommendation.textContent = "Continue routine surveillance and verify any emerging pattern against line-side evidence.";
         summary.textContent = recent.length
-          ? `No recurring anomaly pattern met the screening threshold in the latest ${recent.length} inspection records. Continue routine process surveillance.`
+          ? `No recurring anomaly pattern met the threshold of ${settings.alertThreshold} occurrences in the latest ${recent.length} cartons. Continue routine process surveillance.`
           : "Awaiting inspection records for process-pattern analysis.";
       }
     }
@@ -701,8 +848,9 @@
         weightMeta.className = "kpi-meta";
         weightMeta.textContent = "Awaiting a valid load-cell reading.";
       }
-      const counts = updateCharts(logs, accepted, rejected);
-      renderDiagnostics(logs, counts);
+      updateCharts(logs, accepted, rejected);
+      renderDangerAlert(logs);
+      renderDiagnostics(logs);
       renderTable(logs);
       document.getElementById("record-count").textContent = `${logs.length} ${logs.length === 1 ? "record" : "records"}`;
     }
@@ -742,6 +890,9 @@
     }
 
     document.getElementById("refresh").addEventListener("click", refresh);
+    document.getElementById("settings").addEventListener("click", showSettings);
+    document.getElementById("settings-form").addEventListener("submit", saveSettings);
+    document.getElementById("settings-cancel").addEventListener("click", () => document.getElementById("settings-modal").close());
     document.getElementById("export").addEventListener("click", exportCsv);
     document.getElementById("reset").addEventListener("click", () => {
       if (!window.confirm("Reset shift telemetry? Records timestamped before this point will be excluded from this dashboard view; database records will not be deleted.")) return;

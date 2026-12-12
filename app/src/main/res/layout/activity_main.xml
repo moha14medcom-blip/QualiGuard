@@ -19,9 +19,9 @@
         android:layout_width="1dp"
         android:layout_height="1dp"
         android:visibility="gone">
-        <EditText android:id="@+id/etDelay1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4" />
-        <EditText android:id="@+id/etDelay2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="6" />
-        <EditText android:id="@+id/etDelay3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="9" />
+        <EditText android:id="@+id/etDelay1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2" />
+        <EditText android:id="@+id/etDelay2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="9" />
+        <EditText android:id="@+id/etDelay3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="12" />
         <TextView android:id="@+id/tvSession" android:layout_width="wrap_content" android:layout_height="wrap_content" />
         <Button android:id="@+id/btnReset" android:layout_width="wrap_content" android:layout_height="wrap_content" />
         <EditText android:id="@+id/etGeminiKey" android:layout_width="wrap_content" android:layout_height="wrap_content" />
@@ -43,7 +43,7 @@
         android:id="@+id/reportCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
+        android:layout_above="@id/btnManualStart"
         android:layout_margin="12dp"
         android:background="@drawable/bg_card"
         android:orientation="vertical"
@@ -74,7 +74,24 @@
         <ImageView android:id="@+id/img2" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Triggered by STM32 or the preset-driven inspection flow; no manual API-key/debug controls. -->
+    <Button
+        android:id="@+id/btnManualStart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="24dp"
+        android:backgroundTint="#0F4C81"
+        android:minHeight="64dp"
+        android:padding="14dp"
+        android:text="Start Inspection / بدء الفحص"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:contentDescription="Start the three-angle carton inspection manually" />
+
+    <!-- Triggered by STM32 or the manual start button. -->
     <Button
         android:id="@+id/btnStart"
         android:layout_width="1dp"

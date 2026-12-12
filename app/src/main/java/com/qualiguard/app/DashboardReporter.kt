@@ -14,7 +14,7 @@ class DashboardReporter {
     private val executor = Executors.newSingleThreadExecutor()
 
     fun report(status: String, reason: String, weight: Double?) {
-        val defects = listOf("deformed", "no_straw", "hole", "expired_date")
+        val defects = listOf("deformed", "no_straw", "hole", "expired_date", "no_carton")
             .filter { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) }
         val defect = defects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
         val normalizedStatus = if (status == "PASS") "PASS" else "REJECT"

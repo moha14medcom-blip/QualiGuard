@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etDelay3: EditText
     private lateinit var etApiKey: EditText
     private lateinit var btnStart: Button
+    private lateinit var btnManualStart: Button
     private lateinit var btnReset: Button
     private lateinit var tvCountdown: TextView
     private lateinit var tvSession: TextView
@@ -84,10 +85,10 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
-        const val UPLOAD_MAX_DIM = 1280
-        const val JPEG_QUALITY = 95
-        const val GEMINI_MAX_DIM = 768
-        const val GEMINI_JPEG_QUALITY = 80
+        const val UPLOAD_MAX_DIM = 1600
+        const val JPEG_QUALITY = 92
+        const val GEMINI_MAX_DIM = 1024
+        const val GEMINI_JPEG_QUALITY = 92
         const val MIN_CONFIDENCE = 0.25f
         const val ROBO_CONF = 0.65f
     }
@@ -105,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         etDelay3 = findViewById(R.id.etDelay3)
         etApiKey = findViewById(R.id.etGeminiKey)
         btnStart = findViewById(R.id.btnStart)
+        btnManualStart = findViewById(R.id.btnManualStart)
         btnReset = findViewById(R.id.btnReset)
         tvCountdown = findViewById(R.id.tvCountdown)
         tvSession = findViewById(R.id.tvSession)
@@ -132,6 +134,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStart.setOnClickListener { if (!isRunning) startThreeShotSequence() }
+        btnManualStart.setOnClickListener { Phase2Integration.startManualInspection(this) }
         btnReset.setOnClickListener { resetCounters() }
     }
 
@@ -155,17 +158,17 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------- preferences
 
     private fun restoreDelays() {
-        etDelay1.setText(prefs.getInt(KEY_T1, 4).toString())
-        etDelay2.setText(prefs.getInt(KEY_T2, 6).toString())
-        etDelay3.setText(prefs.getInt(KEY_T3, 9).toString())
+        etDelay1.setText(prefs.getInt(KEY_T1, 2).toString())
+        etDelay2.setText(prefs.getInt(KEY_T2, 9).toString())
+        etDelay3.setText(prefs.getInt(KEY_T3, 12).toString())
         etApiKey.setText(prefs.getString(KEY_GEMINI, "").orEmpty())
     }
 
     private fun saveDelays() {
         prefs.edit()
-            .putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 4)
-            .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 6)
-            .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 9)
+            .putInt(KEY_T1, etDelay1.text.toString().toIntOrNull() ?: 2)
+            .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 9)
+            .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 12)
             .putString(KEY_GEMINI, etApiKey.text.toString().trim())
             .apply()
     }
@@ -263,12 +266,13 @@ class MainActivity : AppCompatActivity() {
     private fun startThreeShotSequence() {
         saveDelays()
 
-        val d1 = (etDelay1.text.toString().toLongOrNull() ?: 4L).coerceAtLeast(1L)
-        val d2 = (etDelay2.text.toString().toLongOrNull() ?: 6L).coerceAtLeast(1L)
-        val d3 = (etDelay3.text.toString().toLongOrNull() ?: 9L).coerceAtLeast(1L)
+        val d1 = (etDelay1.text.toString().toLongOrNull() ?: 2L).coerceAtLeast(1L)
+        val d2 = (etDelay2.text.toString().toLongOrNull() ?: 9L).coerceAtLeast(1L)
+        val d3 = (etDelay3.text.toString().toLongOrNull() ?: 12L).coerceAtLeast(1L)
 
         isRunning = true
         btnStart.isEnabled = false
+        btnManualStart.isEnabled = false
         capturedFrames.forEach { it.recycle() }
         capturedFrames.clear()
         reportCard.visibility = View.GONE
@@ -354,11 +358,15 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             if (capturedFrames.isEmpty()) {
                 finishOnUi(
-                    "CARTON NOT DETECTED",
-                    "Unable to capture any image. Please reposition and retry.",
-                    R.drawable.bg_badge_carton,
+                    "REJECT",
+                    "Classification: no_carton\nNo Carton Detected in Frame\nUnable to capture usable frames. Check the camera and upstream carton flow.",
+                    R.drawable.bg_badge_reject,
                     mutableListOf()
                 )
+                runOnUiThread {
+                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+                    updateSessionCounter()
+                }
                 return@execute
             }
 
@@ -416,6 +424,7 @@ class MainActivity : AppCompatActivity() {
             var roboDeformedHigh = false
             var roboNoStrawHigh = false
             var roboExpiredDateHigh = false
+            var roboCartonDetected = false
             var roboGoodAngles = 0
 
             for ((index, future) in roboFutures.withIndex()) {
@@ -430,8 +439,14 @@ class MainActivity : AppCompatActivity() {
 
                 var angleHasGood = false
                 for (p in preds) {
+                    val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                    if (p.confidence >= MIN_CONFIDENCE && label in setOf(
+                            "hole", "puncture", "hole_or_puncture", "deformed", "deformation", "deformed_carton",
+                            "no_straw", "nostraw", "missing_straw", "expired_date", "expired", "date_expired", "good"
+                        )) {
+                        roboCartonDetected = true
+                    }
                     if (p.confidence >= ROBO_CONF) {
-                        val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
                         when (label) {
                             "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
                             "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
@@ -501,25 +516,33 @@ class MainActivity : AppCompatActivity() {
                 val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
                     !roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh && !roboExpiredDateHigh
                 GeminiVerdict(
-                    cartonPresent = true,
+                    cartonPresent = roboCartonDetected,
                     deformed = roboDeformedHigh,
                     hole = roboHoleHigh,
                     noStraw = roboNoStrawHigh,
+                    expiredDate = roboExpiredDateHigh,
+                    noCarton = !roboCartonDetected,
                     reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
                         "Roboflow fallback: defect detected or result uncertain; inspection rejected."
                 )
             }
             val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
 
-            // Carton not detected: Gemini reports no milk carton in the 3 angles.
-            if (!usingRoboflowFallback && !inspection.cartonPresent) {
+            // Only classify an empty frame when neither vision model found a carton.
+            if (!roboCartonDetected && (!inspection.cartonPresent || inspection.noCarton)) {
                 finishOnUi(
-                    "CARTON NOT DETECTED",
-                    "Gemini: no milk carton visible in the 3 angles. Please reposition and retry.",
-                    R.drawable.bg_badge_carton,
+                    "REJECT",
+                    "Classification: no_carton\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles. Please check the load-cell trigger, UART noise, and upstream conveyor.",
+                    R.drawable.bg_badge_reject,
                     annotatedList,
                     debugLine
                 )
+                runOnUiThread {
+                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+                    updateSessionCounter()
+                    beep(90)
+                    vibrate(400)
+                }
                 return@execute
             }
 
@@ -530,7 +553,7 @@ class MainActivity : AppCompatActivity() {
                         "deformed" -> inspection.deformed || roboDeformedHigh
                         "no_straw" -> inspection.noStraw || roboNoStrawHigh
                         "hole" -> inspection.hole || roboHoleHigh
-                        "expired_date" -> roboExpiredDateHigh
+                        "expired_date" -> inspection.expiredDate || roboExpiredDateHigh
                         else -> false
                     }
                 }
@@ -573,6 +596,7 @@ class MainActivity : AppCompatActivity() {
             setTorch(false)
             isRunning = false
             btnStart.isEnabled = true
+            btnManualStart.isEnabled = true
             tvCountdown.visibility = View.GONE
             reportCard.visibility = View.VISIBLE
 
