@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /** Verdict returned by the Gemini multi-angle vision inspector. */
 data class GeminiVerdict(
@@ -13,47 +14,30 @@ data class GeminiVerdict(
     val hole: Boolean,
     val noStraw: Boolean,
     val noCarton: Boolean,
+    val rejected: Boolean,
     val reason: String
 )
 
 object GeminiClient {
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite")
+    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.0-flash")
     private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 45_000
     private const val PROMPT = "You are an industrial quality control vision inspector for Tetra Pak milk cartons. " +
-        "Inspect all 3 images of the same carton and combine evidence across all angles. " +
-        "Report brief factual observations in shape_check, straw_check, and surface_check. " +
-        "A carton is deformed if ANY angle shows a dent, crush, collapsed corner, or structural deformation, even if a straw is attached. " +
-        "is_no_straw is true ONLY when NO drinking straw is visible in ANY of the 3 images. " +
-        "A straw is attached to only one side, so if it is visible in even ONE image, is_no_straw MUST be false. " +
-        "has_hole is true if ANY angle shows a puncture, tear, or leak. " +
-        "carton_present is true if a milk or juice carton is visible in the frames. Do not infer one defect from another."
+        "Inspect all 3 photos of the same milk carton together, checking every angle. " +
+        "Reply with exactly one line in this format: VERDICT: PASS or REJECT | DEFECTS: none OR comma-separated list from [deformed, no_straw, hole, no_carton] | NOTE: short 5-word visual reason. " +
+        "Visual rules: deformed means any dent, crush, bent corner, or squashed side in ANY of the 3 photos; MUST include deformed and REJECT. " +
+        "no_straw only if NO straw is visible in ANY of the 3 photos; if a straw appears in even 1 photo, do NOT mark no_straw. " +
+        "hole means any puncture, tear, or leak; MUST include hole and REJECT. " +
+        "no_carton means no milk carton is visible in the photos; MUST include no_carton and REJECT. " +
+        "Reject for any listed defect; otherwise PASS. Do not add any other text or line breaks."
 
-    private val RESPONSE_SCHEMA = JSONObject()
-        .put("type", "OBJECT")
-        .put(
-            "properties",
-            JSONObject()
-                .put("shape_check", JSONObject().put("type", "STRING"))
-                .put("straw_check", JSONObject().put("type", "STRING"))
-                .put("surface_check", JSONObject().put("type", "STRING"))
-                .put("carton_present", JSONObject().put("type", "BOOLEAN"))
-                .put("is_deformed", JSONObject().put("type", "BOOLEAN"))
-                .put("is_no_straw", JSONObject().put("type", "BOOLEAN"))
-                .put("has_hole", JSONObject().put("type", "BOOLEAN"))
-        )
-        .put(
-            "propertyOrdering",
-            JSONArray().put("shape_check").put("straw_check").put("surface_check")
-                .put("carton_present").put("is_deformed").put("is_no_straw").put("has_hole")
-        )
-        .put(
-            "required",
-            JSONArray().put("shape_check").put("straw_check").put("surface_check")
-                .put("carton_present").put("is_deformed").put("is_no_straw").put("has_hole")
-        )
+    private val verdictPattern = Regex("""\bVERDICT\s*:\s*(PASS|REJECT)\b""", RegexOption.IGNORE_CASE)
+    private val defectsPattern = Regex("""\bDEFECTS\s*:\s*([^|\r\n]+)""", RegexOption.IGNORE_CASE)
+    private val notePattern = Regex("""\bNOTE\s*:\s*([^|\r\n]*)""", RegexOption.IGNORE_CASE)
+    private val allowedDefects = setOf("deformed", "no_straw", "hole", "no_carton")
 
     fun inspect(jpegList: List<ByteArray>, apiKey: String): GeminiVerdict {
+        require(jpegList.size == 3) { "Gemini inspection requires exactly 3 images" }
         val parts = JSONArray().put(JSONObject().put("text", PROMPT))
         jpegList.forEachIndexed { index, bytes ->
             parts.put(JSONObject().put("text", "Image ${index + 1} (Angle ${index + 1}):"))
@@ -69,10 +53,7 @@ object GeminiClient {
             .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
             .put(
                 "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.1)
-                    .put("responseMimeType", "application/json")
-                    .put("responseSchema", RESPONSE_SCHEMA)
+                JSONObject().put("temperature", 0.0)
             ).toString()
         return parse(post(body, apiKey))
     }
@@ -106,22 +87,36 @@ object GeminiClient {
     }
 
     private fun parse(json: String): GeminiVerdict {
-        val text = JSONObject(json).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
-        val start = text.indexOf('{'); val end = text.lastIndexOf('}')
-        val verdict = JSONObject(if (start >= 0 && end > start) text.substring(start, end + 1) else text)
-        val cartonPresent = verdict.optBoolean("carton_present", false)
-        val reason = listOf(
-            verdict.optString("shape_check").takeIf { it.isNotBlank() }?.let { "Shape: $it" },
-            verdict.optString("straw_check").takeIf { it.isNotBlank() }?.let { "Straw: $it" },
-            verdict.optString("surface_check").takeIf { it.isNotBlank() }?.let { "Surface: $it" }
-        ).filterNotNull().joinToString(" ")
+        val parts = JSONObject(json).optJSONArray("candidates")
+            ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            ?: throw IllegalStateException("Gemini response has no candidate text")
+        val text = (0 until parts.length())
+            .mapNotNull { parts.optJSONObject(it)?.optString("text")?.takeIf(String::isNotBlank) }
+            .joinToString(" ")
+        val verdict = verdictPattern.find(text)?.groupValues?.get(1)
+            ?: throw IllegalStateException("Gemini response is missing a valid VERDICT")
+        val defectsText = defectsPattern.find(text)?.groupValues?.get(1)?.trim()
+            ?: throw IllegalStateException("Gemini response is missing DEFECTS")
+        val note = notePattern.find(text)?.groupValues?.get(1)?.trim()
+            ?.takeIf(String::isNotBlank)
+            ?: throw IllegalStateException("Gemini response is missing NOTE")
+        val defects = if (defectsText.equals("none", ignoreCase = true)) {
+            emptySet()
+        } else {
+            defectsText.split(',').map { it.trim().lowercase(Locale.US) }.toSet().also {
+                if (it.isEmpty() || !allowedDefects.containsAll(it)) {
+                    throw IllegalStateException("Gemini response contains an invalid DEFECTS value")
+                }
+            }
+        }
         return GeminiVerdict(
-            cartonPresent = cartonPresent,
-            deformed = verdict.optBoolean("is_deformed", false),
-            hole = verdict.optBoolean("has_hole", false),
-            noStraw = verdict.optBoolean("is_no_straw", false),
-            noCarton = !cartonPresent,
-            reason = reason
+            cartonPresent = "no_carton" !in defects,
+            deformed = "deformed" in defects,
+            hole = "hole" in defects,
+            noStraw = "no_straw" in defects,
+            noCarton = "no_carton" in defects,
+            rejected = verdict.equals("REJECT", ignoreCase = true),
+            reason = note
         )
     }
 }

@@ -91,9 +91,10 @@ class MainActivity : AppCompatActivity() {
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
         const val GEMINI_MAX_DIM = 768
-        const val GEMINI_JPEG_QUALITY = 88
+        const val GEMINI_JPEG_QUALITY = 85
         const val MIN_CONFIDENCE = 0.25f
         const val ROBO_CONF = 0.50f
+        const val ROBO_DEFECT_CONF = 0.65f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -519,10 +520,14 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (p.confidence >= ROBO_CONF) {
                         when (label) {
-                            "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
-                            "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
                             "no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
                             "good" -> angleHasGood = true
+                        }
+                    }
+                    if (p.confidence >= ROBO_DEFECT_CONF) {
+                        when (label) {
+                            "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
+                            "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
                         }
                     }
                 }
@@ -591,6 +596,7 @@ class MainActivity : AppCompatActivity() {
                     hole = roboHoleHigh,
                     noStraw = roboNoStrawHigh,
                     noCarton = !roboCartonDetected,
+                    rejected = !fallbackPass,
                     reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
                         "Roboflow fallback: defect detected or result uncertain; inspection rejected."
                 )
@@ -609,7 +615,7 @@ class MainActivity : AppCompatActivity() {
             if (inspection.deformed) detected.add("deformed")
             if (roboDeformedHigh) detected.add("deformed")
             if (inspection.noStraw) detected.add("no_straw")
-            if (roboNoStrawHigh) detected.add("no_straw")
+            if (usingRoboflowFallback && roboNoStrawHigh) detected.add("no_straw")
             if (inspection.hole) detected.add("hole")
             if (roboHoleHigh) detected.add("hole")
             if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
@@ -617,11 +623,20 @@ class MainActivity : AppCompatActivity() {
 
             // Only classify an empty frame when neither vision model found a carton.
             if (!roboCartonDetected && "no_carton" in detected) {
+                val reason = inspection.reason.trim()
                 finishOnUi(
                     "REJECT",
-                    "Classification: ${detected.joinToString(" + ")}\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles." +
-                        (weightDefects.firstOrNull()?.let { "\nWeight defect: $it" }.orEmpty()) +
-                        "\nPlease check the load-cell trigger, UART noise, and upstream conveyor.",
+                    buildString {
+                        append(sourceLabel)
+                        if (reason.isNotBlank()) {
+                            append('\n').append(if (usingRoboflowFallback) "Roboflow: " else "Gemini: ").append(reason)
+                        }
+                        append("\nClassification: ").append(detected.joinToString(" + "))
+                        append("\nNo Carton Detected in Frame")
+                        append("\nNo milk carton was detected by either vision model in the 3 captured angles.")
+                        weightDefects.firstOrNull()?.let { append("\nWeight defect: ").append(it) }
+                        append("\nPlease check the load-cell trigger, UART noise, and upstream conveyor.")
+                    },
                     R.drawable.bg_badge_reject,
                     annotatedList,
                     debugLine
@@ -639,11 +654,12 @@ class MainActivity : AppCompatActivity() {
             val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
                 (frames.isEmpty() || roboGoodAngles != frames.size)
             val reason = inspection.reason.trim()
-            if (detected.isEmpty() && !fallbackUncertain) {
+            val noteLine = if (usingRoboflowFallback) "Roboflow: $reason" else "Gemini: $reason"
+            if (detected.isEmpty() && !fallbackUncertain && !inspection.rejected) {
                 val details = buildString {
                     append(sourceLabel).append('\n')
+                    if (reason.isNotBlank()) append(noteLine).append('\n')
                     append("Classification: good")
-                    if (reason.isNotBlank()) append("\n").append(reason)
                 }
                 finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
                 runOnUiThread {
@@ -655,8 +671,8 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val details = buildString {
                     append(sourceLabel).append('\n')
+                    if (reason.isNotBlank()) append(noteLine).append('\n')
                     append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
-                    if (reason.isNotBlank()) append("\n").append(reason)
                 }
                 finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
                 runOnUiThread {
