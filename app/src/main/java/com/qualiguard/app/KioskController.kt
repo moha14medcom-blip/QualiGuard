@@ -26,7 +26,7 @@ class KioskController(private val activity: Activity) {
 
     fun promptExit() {
         val pin = EditText(activity).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD }
-        AlertDialog.Builder(activity).setTitle("إلغاء القفل / Exit Kiosk").setMessage("PIN (default 1234)")
+        AlertDialog.Builder(activity).setTitle("Unlock Kiosk").setMessage("Enter operator PIN")
             .setView(pin).setNegativeButton("Cancel", null).setPositiveButton("Exit") { _, _ ->
                 if (pin.text.toString() == "1234") try { activity.stopLockTask() } catch (_: Exception) { }
                 else android.widget.Toast.makeText(activity, "Incorrect PIN", android.widget.Toast.LENGTH_SHORT).show()

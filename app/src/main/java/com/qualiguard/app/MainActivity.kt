@@ -26,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -82,7 +83,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_T3 = "t3"
         const val KEY_DELAY_CONFIG_VERSION = "shot_delay_config_version"
         const val DELAY_CONFIG_VERSION = 1
-        const val KEY_GEMINI = "AQ.Ab8RN6KMhJy85mvrplVGBB0Hywv6ozpUnLToxfUyTGi7And0fw"
+        const val KEY_GEMINI = "gemini_api_key"
+        const val PRESET_GEMINI_API_KEY = "REPLACE_WITH_KEY"
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
@@ -141,6 +143,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnReset.setOnClickListener { resetCounters() }
+
+        val savedApiKey = getSavedGeminiApiKey()
+        etApiKey.setText(savedApiKey)
+        if (savedApiKey.isBlank()) showGeminiApiKeyDialog(required = true)
     }
 
     override fun onResume() {
@@ -174,7 +180,7 @@ class MainActivity : AppCompatActivity() {
         etDelay1.setText(prefs.getInt(KEY_T1, 2).toString())
         etDelay2.setText(prefs.getInt(KEY_T2, 9).toString())
         etDelay3.setText(prefs.getInt(KEY_T3, 12).toString())
-        etApiKey.setText(prefs.getString(KEY_GEMINI, "").orEmpty())
+        etApiKey.setText(getSavedGeminiApiKey())
     }
 
     private fun saveDelays() {
@@ -183,8 +189,61 @@ class MainActivity : AppCompatActivity() {
             .putInt(KEY_T2, etDelay2.text.toString().toIntOrNull() ?: 9)
             .putInt(KEY_T3, etDelay3.text.toString().toIntOrNull() ?: 12)
             .putInt(KEY_DELAY_CONFIG_VERSION, DELAY_CONFIG_VERSION)
-            .putString(KEY_GEMINI, etApiKey.text.toString().trim())
             .apply()
+    }
+
+    private fun getSavedGeminiApiKey(): String {
+        val saved = prefs.getString(KEY_GEMINI, null).orEmpty().trim()
+        if (saved.isNotBlank() && saved != PRESET_GEMINI_API_KEY) return saved
+
+        val legacyKeys = prefs.all.entries.filter { (key, value) ->
+            key != KEY_GEMINI && value is String &&
+                value.trim().isNotBlank() && value.trim() != PRESET_GEMINI_API_KEY
+        }
+        val legacyEntry = legacyKeys.singleOrNull() ?: return ""
+        val legacyKey = legacyEntry.key
+        val legacyValue = (legacyEntry.value as? String)?.trim().orEmpty()
+        if (legacyValue.isBlank()) return ""
+        if (prefs.edit().putString(KEY_GEMINI, legacyValue).remove(legacyKey).commit()) {
+            return legacyValue
+        }
+        return legacyValue
+    }
+
+    fun showGeminiApiKeyDialog(required: Boolean = false) {
+        val input = EditText(this).apply {
+            hint = "Paste your Gemini API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setText(getSavedGeminiApiKey())
+            setSelection(text.length)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.gemini_key_dialog_title))
+            .setView(input)
+            .setPositiveButton(R.string.save, null)
+            .apply {
+                if (!required) setNegativeButton(R.string.cancel, null)
+            }
+            .create()
+        dialog.setCancelable(!required)
+        dialog.setCanceledOnTouchOutside(!required)
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val apiKey = input.text.toString().trim()
+                if (apiKey.isBlank() || apiKey == PRESET_GEMINI_API_KEY) {
+                    input.error = getString(R.string.gemini_key_required)
+                    return@setOnClickListener
+                }
+                if (!prefs.edit().putString(KEY_GEMINI, apiKey).commit()) {
+                    input.error = getString(R.string.gemini_key_save_failed)
+                    return@setOnClickListener
+                }
+                etApiKey.setText(apiKey)
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun updateSessionCounter() {
@@ -413,7 +472,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Stage 2 (Gemini): single multi-angle vision request, parallel to Stage 1.
-            val geminiApiKey = prefs.getString(KEY_GEMINI, "").orEmpty().trim()
+            val geminiApiKey = getSavedGeminiApiKey()
             val geminiFuture = pool.submit(Callable<GeminiVerdict?> {
                 try {
                     if (geminiApiKey.isBlank()) {

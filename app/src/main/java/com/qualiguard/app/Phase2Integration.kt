@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 
 object Phase2Integration {
     private val handler = Handler(Looper.getMainLooper())
@@ -42,7 +43,7 @@ object Phase2Integration {
             }
             statusBadge = TextView(activity).apply {
                 tag = "qg_stm32_status"
-                text = "STM32: Waiting USB..."; setTextColor(Color.YELLOW); textSize = 11f; gravity = Gravity.CENTER
+                text = "Waiting for STM32..."; setTextColor(Color.YELLOW); textSize = 11f; gravity = Gravity.CENTER
                 setPadding(6, 0, 6, 0)
                 contentDescription = "STM32 USB status. Tap to scan or request USB permission."
                 setOnClickListener { bridge?.scan() }
@@ -101,6 +102,7 @@ object Phase2Integration {
             button("Cloud") {
                 Toast.makeText(activity, "Live dashboard endpoint: ${DashboardReporter.DEFAULT_ENDPOINT}", Toast.LENGTH_SHORT).show()
             }
+            button("Unlock / Settings") { promptSettings(activity) }
             button("Exit") { kiosk.promptExit() }
             val params = if (root is android.widget.RelativeLayout) android.widget.RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP); topMargin = (8 * activity.resources.displayMetrics.density).toInt()
@@ -149,13 +151,46 @@ object Phase2Integration {
 
     private fun updateStatus(status: String) {
         statusBadge?.apply {
-            text = status
+            text = when (status) {
+                "STM32: Waiting USB..." -> "Waiting for STM32..."
+                "STM32: Connected" -> "Connected"
+                "STM32: Permission Denied" -> "USB permission denied"
+                else -> status.removePrefix("STM32: ")
+            }
             setTextColor(when (status) {
                 "STM32: Connected" -> Color.GREEN
                 "STM32: Permission Denied" -> Color.RED
                 else -> Color.YELLOW
             })
         }
+    }
+
+    private fun promptSettings(activity: Activity) {
+        val pin = EditText(activity).apply {
+            hint = activity.getString(R.string.pin)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.unlock_settings)
+            .setMessage(R.string.enter_operator_pin)
+            .setView(pin)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.unlock) { _, _ ->
+                if (pin.text.toString() == "1234") showSettingsMenu(activity)
+                else Toast.makeText(activity, R.string.incorrect_pin, Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun showSettingsMenu(activity: Activity) {
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.settings)
+            .setItems(arrayOf(activity.getString(R.string.change_gemini_api_key))) { _, _ ->
+                (activity as? MainActivity)?.showGeminiApiKeyDialog()
+            }
+            .setNegativeButton(R.string.close, null)
+            .show()
     }
 
     private val pollVerdict = object : Runnable {
