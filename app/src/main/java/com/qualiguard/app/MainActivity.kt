@@ -90,11 +90,11 @@ class MainActivity : AppCompatActivity() {
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
-        const val GEMINI_MAX_DIM = 768
-        const val GEMINI_JPEG_QUALITY = 85
+        const val GEMINI_MAX_DIM = 1024
+        const val GEMINI_JPEG_QUALITY = 90
         const val MIN_CONFIDENCE = 0.25f
-        const val ROBO_CONF = 0.50f
-        const val ROBO_DEFECT_CONF = 0.65f
+        const val ROBO_CONF = 0.45f
+        const val ROBO_DEFECT_CONF = 0.45f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -261,478 +261,427 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ camera
-
     private fun startCamera() {
-        try {
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
-            cameraProviderFuture.addListener({
-                try {
-                    val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(viewFinder.surfaceProvider)
-                    }
-                    imageCapture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                        .build()
-
-                    cameraProvider.unbindAll()
-                    val bound = cameraProvider.bindToLifecycle(
-                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
-                    )
-                    camera = bound
-
-                    try {
-                        val minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
-                        bound.cameraControl.setZoomRatio(minZoom)
-                    } catch (_: Throwable) {
-                    }
-                    applyTorch()
-                } catch (t: Throwable) {
-                    Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
-                }
-            }, ContextCompat.getMainExecutor(this))
-        } catch (t: Throwable) {
-            Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun setTorch(enabled: Boolean) {
-        torchOn = enabled
-        applyTorch()
-    }
-
-    private fun applyTorch() {
-        try {
-            camera?.cameraControl?.enableTorch(torchOn)
-        } catch (_: Throwable) {
-        }
-    }
-
-    // --------------------------------------------------------------- feedback
-
-    private fun beep(durationMs: Int) {
-        try {
-            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, durationMs)
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun vibrate(ms: Long) {
-        try {
-            val vib: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vib.vibrate(ms)
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    // --------------------------------------------------------------- sequence
-
-    private fun startThreeShotSequence() {
-        saveDelays()
-
-        val d1 = (etDelay1.text.toString().toLongOrNull() ?: 2L).coerceAtLeast(1L)
-        val d2 = (etDelay2.text.toString().toLongOrNull() ?: 9L).coerceAtLeast(1L)
-        val d3 = (etDelay3.text.toString().toLongOrNull() ?: 12L).coerceAtLeast(1L)
-
-        isRunning = true
-        btnStart.isEnabled = false
-        capturedFrames.forEach { it.recycle() }
-        capturedFrames.clear()
-        reportCard.visibility = View.GONE
-        tvCountdown.visibility = View.VISIBLE
-        setTorch(true)
-
-        runStepTimer(1, d1) {
-            takePhoto {
-                runStepTimer(2, d2) {
-                    takePhoto {
-                        runStepTimer(3, d3) {
-                            takePhoto {
-                                tvCountdown.text = "Analyzing 3 Angles via Hybrid Dual-AI..."
-                                analyzeHybrid()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun runStepTimer(shotNum: Int, seconds: Long, onDone: () -> Unit) {
-        object : CountDownTimer(seconds * 1000, 250) {
-            override fun onTick(millisUntilFinished: Long) {
-                val secLeft = (millisUntilFinished / 1000) + 1
-                tvCountdown.text = "Capturing Angle $shotNum/3 in ${secLeft}s..."
-            }
-
-            override fun onFinish() {
-                onDone()
-            }
-        }.start()
-    }
-
-    private fun takePhoto(onCaptured: () -> Unit) {
-        val capture = imageCapture ?: run { onCaptured(); return }
-        try {
-            capture.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) {
-                    val bmp = imageProxyToUprightBitmap(image)
-                    image.close()
-                    if (bmp != null) {
-                        capturedFrames.add(bmp)
-                        beep(100)
-                        vibrate(50)
-                    }
-                    onCaptured()
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    onCaptured()
-                }
-            })
-        } catch (t: Throwable) {
-            onCaptured()
-        }
-    }
-
-    private fun imageProxyToUprightBitmap(image: ImageProxy): Bitmap? {
-        return try {
-            val buffer = image.planes.first().buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
-            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            val rot = image.imageInfo.rotationDegrees.toFloat()
-            if (rot == 0f) {
-                raw
-            } else {
-                val matrix = Matrix().apply { postRotate(rot) }
-                val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-                if (upright != raw) raw.recycle()
-                upright
-            }
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    // --------------------------------------------------------------- analysis
-
-    private fun analyzeHybrid() {
-        executor.execute {
-            if (capturedFrames.isEmpty()) {
-                finishOnUi(
-                    "REJECT",
-                    "Classification: no_carton\nNo Carton Detected in Frame\nUnable to capture usable frames. Check the camera and upstream carton flow.",
-                    R.drawable.bg_badge_reject,
-                    mutableListOf()
-                )
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
-                    updateSessionCounter()
-                }
-                return@execute
-            }
-
-            // One high-res upright frame per angle for Roboflow, plus a lighter payload for Gemini.
-            val frames = mutableListOf<Bitmap>()
-            val geminiList = mutableListOf<ByteArray>()
-            for (frame in capturedFrames) {
-                val scaled = resizeForUpload(frame)
-                frames.add(scaled)
-                if (scaled !== frame) frame.recycle()
-
-                val small = resizeForUpload(scaled, GEMINI_MAX_DIM)
-                geminiList.add(small.toJpegBytes(GEMINI_JPEG_QUALITY))
-                if (small !== scaled) small.recycle()
-            }
-            capturedFrames.clear()
-
-            val geminiFailed = AtomicBoolean(false)
-            val geminiError = AtomicReference<String?>(null)
-
-            // Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
-            val roboFutures = frames.map { bmp ->
-                val bytes = bmp.toJpegBytes()
-                pool.submit(Callable<List<Prediction>> {
-                    try {
-                        RoboflowClient.detect(bytes)
-                    } catch (t: Throwable) {
-                        emptyList()
-                    }
-                })
-            }
-
-            // Stage 2 (Gemini): single multi-angle vision request, parallel to Stage 1.
-            val geminiApiKey = getSavedGeminiApiKey()
-            val geminiFuture = pool.submit(Callable<GeminiVerdict?> {
-                try {
-                    if (geminiApiKey.isBlank()) {
-                        geminiFailed.set(true)
-                        geminiError.set("Missing Gemini API key")
-                        null
-                    } else {
-                        GeminiClient.inspect(geminiList, geminiApiKey)
-                    }
-                } catch (t: Throwable) {
-                    geminiFailed.set(true)
-                    geminiError.set(t.message ?: t.toString())
-                    null
-                }
-            })
-
-            // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
-            val annotatedList = mutableListOf<Bitmap>()
-            val debugParts = mutableListOf<String>()
-            var roboHoleHigh = false
-            var roboDeformedHigh = false
-            var roboNoStrawHigh = false
-            var roboCartonDetected = false
-            var roboGoodAngles = 0
-
-            for ((index, future) in roboFutures.withIndex()) {
-                val preds = try { future.get() } catch (t: Throwable) { emptyList<Prediction>() }
-
-                val rawText = if (preds.isEmpty()) {
-                    "none"
-                } else {
-                    preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
-                }
-                debugParts.add("A${index + 1}: $rawText")
-
-                var angleHasGood = false
-                for (p in preds) {
-                    val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
-                    if (p.confidence >= MIN_CONFIDENCE && label in setOf(
-                            "hole", "puncture", "hole_or_puncture", "deformed", "deformation", "deformed_carton",
-                            "no_straw", "nostraw", "missing_straw", "good"
-                        )) {
-                        roboCartonDetected = true
-                    }
-                    if (p.confidence >= ROBO_CONF) {
-                        when (label) {
-                            "no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
-                            "good" -> angleHasGood = true
-                        }
-                    }
-                    if (p.confidence >= ROBO_DEFECT_CONF) {
-                        when (label) {
-                            "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
-                            "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
-                        }
-                    }
-                }
-                if (angleHasGood) roboGoodAngles++
-
-                // Draw valid boxes (>= 0.25): Green = good, Red = any defect.
-                val mutable = frames[index].copy(Bitmap.Config.ARGB_8888, true)
-                val canvas = Canvas(mutable)
-                val boxPaint = Paint().apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 6f
-                }
-                val textPaint = Paint().apply {
-                    textSize = 30f
-                    isFakeBoldText = true
-                }
-                for (p in preds) {
-                    if (p.confidence < MIN_CONFIDENCE) continue
-                    val isGood = p.label.equals("good", ignoreCase = true)
-                    val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
-                    boxPaint.color = color
-                    textPaint.color = color
-
-                    val left = p.x - p.width / 2f
-                    val top = p.y - p.height / 2f
-                    val right = p.x + p.width / 2f
-                    val bottom = p.y + p.height / 2f
-                    canvas.drawRect(left, top, right, bottom, boxPaint)
-                    canvas.drawText(
-                        "${p.label} ${(p.confidence * 100).toInt()}%",
-                        left,
-                        (top - 8f).coerceAtLeast(30f),
-                        textPaint
-                    )
-                }
-                annotatedList.add(mutable)
-            }
-
-            // ---- Stage 2: collect the Gemini verdict.
-            val gemini = try {
-                geminiFuture.get()
-            } catch (t: Throwable) {
-                geminiFailed.set(true)
-                geminiError.set(t.message ?: t.toString())
-                null
-            }
-            val usingRoboflowFallback = gemini == null
-            if (usingRoboflowFallback) {
-                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
-                debugParts.add("Gemini unavailable ($msg); using conservative Roboflow fallback")
-            } else {
-                gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
-            }
-            val debugLine = debugParts.joinToString(" | ")
-
-            frames.forEach { it.recycle() }
-
-            // If Gemini is unavailable, require a high-confidence good detection at every angle
-            // to PASS. Any defect or uncertain/missing Roboflow result conservatively REJECTS.
-            val inspection = gemini ?: run {
-                val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
-                    !roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh
-                GeminiVerdict(
-                    cartonPresent = roboCartonDetected,
-                    deformed = roboDeformedHigh,
-                    hole = roboHoleHigh,
-                    noStraw = roboNoStrawHigh,
-                    noCarton = !roboCartonDetected,
-                    rejected = !fallbackPass,
-                    reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
-                        "Roboflow fallback: defect detected or result uncertain; inspection rejected."
-                )
-            }
-            val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
-
-            val weight = Phase2Integration.currentWeight()
-            val weightDefects = mutableListOf<String>()
-            if (weight != null && weight > 0.0) {
-                if (weight < 215.0) weightDefects.add("underweight")
-                if (weight > 220.0) weightDefects.add("overweight")
-            }
-
-            // Union unique Gemini, high-confidence Roboflow, and weight defects.
-            val detected = linkedSetOf<String>()
-            if (inspection.deformed) detected.add("deformed")
-            if (roboDeformedHigh) detected.add("deformed")
-            if (inspection.noStraw) detected.add("no_straw")
-            if (usingRoboflowFallback && roboNoStrawHigh) detected.add("no_straw")
-            if (inspection.hole) detected.add("hole")
-            if (roboHoleHigh) detected.add("hole")
-            if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
-            detected.addAll(weightDefects)
-
-            // Only classify an empty frame when neither vision model found a carton.
-            if (!roboCartonDetected && "no_carton" in detected) {
-                val reason = inspection.reason.trim()
-                finishOnUi(
-                    "REJECT",
-                    buildString {
-                        append(sourceLabel)
-                        if (reason.isNotBlank()) {
-                            append('\n').append(if (usingRoboflowFallback) "Roboflow: " else "Gemini: ").append(reason)
-                        }
-                        append("\nClassification: ").append(detected.joinToString(" + "))
-                        append("\nNo Carton Detected in Frame")
-                        append("\nNo milk carton was detected by either vision model in the 3 captured angles.")
-                        weightDefects.firstOrNull()?.let { append("\nWeight defect: ").append(it) }
-                        append("\nPlease check the load-cell trigger, UART noise, and upstream conveyor.")
-                    },
-                    R.drawable.bg_badge_reject,
-                    annotatedList,
-                    debugLine
-                )
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
-                    updateSessionCounter()
-                    beep(90)
-                    vibrate(400)
-                }
-                return@execute
-            }
-
-            // Strict mutual exclusion: defects NEVER mix with good.
-            val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
-                (frames.isEmpty() || roboGoodAngles != frames.size)
-            val reason = inspection.reason.trim()
-            val noteLine = if (usingRoboflowFallback) "Roboflow: $reason" else "Gemini: $reason"
-            if (detected.isEmpty() && !fallbackUncertain && !inspection.rejected) {
-                val details = buildString {
-                    append(sourceLabel).append('\n')
-                    if (reason.isNotBlank()) append(noteLine).append('\n')
-                    append("Classification: good")
-                }
-                finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
-                    updateSessionCounter()
-                    beep(220)
-                    vibrate(180)
-                }
-            } else {
-                val details = buildString {
-                    append(sourceLabel).append('\n')
-                    if (reason.isNotBlank()) append(noteLine).append('\n')
-                    append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
-                }
-                finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
-                runOnUiThread {
-                    prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
-                    updateSessionCounter()
-                    beep(90)
-                    vibrate(400)
-                }
-            }
-        }
-    }
-
-    private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>, debug: String = "") {
-        runOnUiThread {
-            setTorch(false)
-            isRunning = false
-            btnStart.isEnabled = true
-            tvCountdown.visibility = View.GONE
-            reportCard.visibility = View.VISIBLE
-
-            if (annotated.isNotEmpty()) img0.setImageBitmap(annotated[0])
-            if (annotated.size > 1) img1.setImageBitmap(annotated[1])
-            if (annotated.size > 2) img2.setImageBitmap(annotated[2])
-
-            tvFinalVerdict.text = banner
-            tvFinalVerdict.setBackgroundResource(backgroundRes)
-            tvStructureResult.text = details
-            tvDebug.text = debug
-        }
-    }
-
-    // ------------------------------------------------------------------ images
-
-    private fun resizeForUpload(src: Bitmap, maxDim: Int = UPLOAD_MAX_DIM): Bitmap {
-        // Preserve the exact camera aspect ratio: scale the longest side to maxDim.
-        val maxSide = maxOf(src.width, src.height)
-        if (maxSide <= maxDim) return src
-        val scale = maxDim.toFloat() / maxSide
-        val w = (src.width * scale).toInt().coerceAtLeast(1)
-        val h = (src.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, w, h, true)
-    }
-
-    private fun Bitmap.toJpegBytes(quality: Int = JPEG_QUALITY): ByteArray {
-        val out = ByteArrayOutputStream()
-        compress(Bitmap.CompressFormat.JPEG, quality, out)
-        return out.toByteArray()
-    }
-
-    override fun onDestroy() {
-        setTorch(false)
-        super.onDestroy()
-        capturedFrames.forEach { it.recycle() }
-        capturedFrames.clear()
-        try {
-            tone?.release()
-        } catch (_: Throwable) {
-        }
-        tone = null
-        executor.shutdown()
-        pool.shutdown()
-    }
+try {
+val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+cameraProviderFuture.addListener({
+try {
+val cameraProvider = cameraProviderFuture.get()
+val preview = Preview.Builder().build().also {
+it.setSurfaceProvider(viewFinder.surfaceProvider)
 }
+imageCapture = ImageCapture.Builder()
+.setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+.build()
+cameraProvider.unbindAll()
+val bound = cameraProvider.bindToLifecycle(
+this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
+)
+camera = bound
+try {
+val minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
+bound.cameraControl.setZoomRatio(minZoom)
+} catch (_: Throwable) {
+}
+applyTorch()
+} catch (t: Throwable) {
+Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
+}
+}, ContextCompat.getMainExecutor(this))
+} catch (t: Throwable) {
+Toast.makeText(this, "Camera unavailable: ${t.message}", Toast.LENGTH_LONG).show()
+}
+}
+private fun setTorch(enabled: Boolean) {
+torchOn = enabled
+applyTorch()
+}
+private fun applyTorch() {
+try {
+camera?.cameraControl?.enableTorch(torchOn)
+} catch (_: Throwable) {
+}
+}
+// --------------------------------------------------------------- feedback
+private fun beep(durationMs: Int) {
+try {
+tone?.startTone(ToneGenerator.TONE_PROP_BEEP, durationMs)
+} catch (_: Throwable) {
+}
+}
+private fun vibrate(ms: Long) {
+try {
+val vib: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+(getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+} else {
+@Suppress("DEPRECATION")
+getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+}
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+} else {
+@Suppress("DEPRECATION")
+vib.vibrate(ms)
+}
+} catch (_: Throwable) {
+}
+}
+// --------------------------------------------------------------- sequence
+private fun startThreeShotSequence() {
+saveDelays()
+val d1 = (etDelay1.text.toString().toLongOrNull() ?: 2L).coerceAtLeast(1L)
+val d2 = (etDelay2.text.toString().toLongOrNull() ?: 9L).coerceAtLeast(1L)
+val d3 = (etDelay3.text.toString().toLongOrNull() ?: 12L).coerceAtLeast(1L)
+isRunning = true
+btnStart.isEnabled = false
+capturedFrames.forEach { it.recycle() }
+capturedFrames.clear()
+reportCard.visibility = View.GONE
+tvCountdown.visibility = View.VISIBLE
+setTorch(true)
+runStepTimer(1, d1) {
+takePhoto {
+runStepTimer(2, d2) {
+takePhoto {
+runStepTimer(3, d3) {
+takePhoto {
+tvCountdown.text = "Analyzing 3 Angles via Hybrid Dual-AI..."
+analyzeHybrid()
+}
+}
+}
+}
+}
+}
+}
+private fun runStepTimer(shotNum: Int, seconds: Long, onDone: () -> Unit) {
+object : CountDownTimer(seconds * 1000, 250) {
+override fun onTick(millisUntilFinished: Long) {
+val secLeft = (millisUntilFinished / 1000) + 1
+tvCountdown.text = "Capturing Angle $shotNum/3 in ${secLeft}s..."
+}
+override fun onFinish() {
+onDone()
+}
+}.start()
+}
+private fun takePhoto(onCaptured: () -> Unit) {
+val capture = imageCapture ?: run { onCaptured(); return }
+try {
+capture.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
+override fun onCaptureSuccess(image: ImageProxy) {
+val bmp = imageProxyToUprightBitmap(image)
+image.close()
+if (bmp != null) {
+capturedFrames.add(bmp)
+beep(100)
+vibrate(50)
+}
+onCaptured()
+}
+override fun onError(exception: ImageCaptureException) {
+onCaptured()
+}
+})
+} catch (t: Throwable) {
+onCaptured()
+}
+}
+private fun imageProxyToUprightBitmap(image: ImageProxy): Bitmap? {
+return try {
+val buffer = image.planes.first().buffer
+val bytes = ByteArray(buffer.remaining())
+buffer.get(bytes)
+val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+val rot = image.imageInfo.rotationDegrees.toFloat()
+if (rot == 0f) {
+raw
+} else {
+val matrix = Matrix().apply { postRotate(rot) }
+val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+if (upright != raw) raw.recycle()
+upright
+}
+} catch (t: Throwable) {
+null
+}
+}
+// --------------------------------------------------------------- analysis
+private fun analyzeHybrid() {
+executor.execute {
+if (capturedFrames.isEmpty()) {
+finishOnUi(
+"REJECT",
+"Classification: no_carton\nNo Carton Detected in Frame\nUnable to capture usable frames. Check the camera and upstream carton flow.",
+R.drawable.bg_badge_reject,
+mutableListOf()
+)
+runOnUiThread {
+prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+updateSessionCounter()
+}
+return@execute
+}
+val frames = mutableListOf()
+val geminiList = mutableListOf()
+for (frame in capturedFrames) {
+val scaled = resizeForUpload(frame)
+frames.add(scaled)
+if (scaled !== frame) frame.recycle()
+val small = resizeForUpload(scaled, GEMINI_MAX_DIM)
+geminiList.add(small.toJpegBytes(GEMINI_JPEG_QUALITY))
+if (small !== scaled) small.recycle()
+}
+capturedFrames.clear()
+val geminiFailed = AtomicBoolean(false)
+val geminiError = AtomicReference<String?>(null)
+// Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
+val roboFutures = frames.map { bmp ->
+val bytes = bmp.toJpegBytes()
+pool.submit(Callable<List> {
+try {
+RoboflowClient.detect(bytes)
+} catch (t: Throwable) {
+emptyList()
+}
+})
+}
+// Stage 2 (Gemini): single multi-angle vision request, parallel to Stage 1.
+val geminiApiKey = getSavedGeminiApiKey()
+val geminiFuture = pool.submit(Callable<GeminiVerdict?> {
+try {
+if (geminiApiKey.isBlank()) {
+geminiFailed.set(true)
+geminiError.set("Missing Gemini API key")
+null
+} else {
+GeminiClient.inspect(geminiList, geminiApiKey)
+}
+} catch (t: Throwable) {
+geminiFailed.set(true)
+geminiError.set(t.message ?: t.toString())
+null
+}
+})
+// ---- Stage 1: collect boxes and annotate the 3 thumbnails.
+val annotatedList = mutableListOf()
+val debugParts = mutableListOf()
+var roboHoleHigh = false
+var roboDeformedHigh = false
+var roboNoStrawHigh = false
+var roboCartonDetected = false
+var roboGoodAngles = 0
+for ((index, future) in roboFutures.withIndex()) {
+val preds = try { future.get() } catch (t: Throwable) { emptyList() }
+val rawText = if (preds.isEmpty()) {
+"none"
+} else {
+preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
+}
+debugParts.add("A${index + 1}: $rawText")
+var angleHasGood = false
+for (p in preds) {
+val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "").trim('')
+if (p.confidence >= MIN_CONFIDENCE && label in setOf(
+"hole", "puncture", "hole_or_puncture", "deformed", "deformation", "deformed_carton",
+"no_straw", "nostraw", "missing_straw", "good"
+)) {
+roboCartonDetected = true
+}
+if (p.confidence >= ROBO_CONF) {
+when (label) {
+"no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
+"good" -> angleHasGood = true
+}
+}
+if (p.confidence >= ROBO_DEFECT_CONF) {
+when (label) {
+"hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
+"deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
+}
+}
+}
+if (angleHasGood) roboGoodAngles++
+val mutable = frames[index].copy(Bitmap.Config.ARGB_8888, true)
+val canvas = Canvas(mutable)
+val boxPaint = Paint().apply {
+style = Paint.Style.STROKE
+strokeWidth = 6f
+}
+val textPaint = Paint().apply {
+textSize = 30f
+isFakeBoldText = true
+}
+for (p in preds) {
+if (p.confidence < MIN_CONFIDENCE) continue
+val isGood = p.label.equals("good", ignoreCase = true)
+val color = if (isGood) Color.rgb(0, 200, 0) else Color.rgb(230, 30, 30)
+boxPaint.color = color
+textPaint.color = color
+val left = p.x - p.width / 2f
+val top = p.y - p.height / 2f
+val right = p.x + p.width / 2f
+val bottom = p.y + p.height / 2f
+canvas.drawRect(left, top, right, bottom, boxPaint)
+canvas.drawText(
+"${p.label} ${(p.confidence * 100).toInt()}%",
+left,
+(top - 8f).coerceAtLeast(30f),
+textPaint
+)
+}
+annotatedList.add(mutable)
+}
+// ---- Stage 2: collect the Gemini verdict.
+val gemini = try {
+geminiFuture.get()
+} catch (t: Throwable) {
+geminiFailed.set(true)
+geminiError.set(t.message ?: t.toString())
+null
+}
+val usingRoboflowFallback = gemini == null
+if (usingRoboflowFallback) {
+val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
+debugParts.add("Gemini error ($msg)")
+} else {
+gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
+}
+val debugLine = debugParts.joinToString(" | ")
+frames.forEach { it.recycle() }
+val inspection = gemini ?: run {
+val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
+!roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh
+GeminiVerdict(
+cartonPresent = roboCartonDetected,
+deformed = roboDeformedHigh,
+hole = roboHoleHigh,
+noStraw = roboNoStrawHigh,
+noCarton = !roboCartonDetected,
+rejected = !fallbackPass,
+reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
+"Roboflow fallback: defect detected or result uncertain; inspection rejected."
+)
+}
+val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
+val weight = Phase2Integration.currentWeight()
+val weightDefects = mutableListOf()
+if (weight != null && weight > 0.0) {
+if (weight < 215.0) weightDefects.add("underweight")
+if (weight > 220.0) weightDefects.add("overweight")
+}
+// Union unique Gemini, Roboflow, and weight defects (trusting Gemini on straw presence).
+val detected = linkedSetOf()
+if (inspection.deformed) detected.add("deformed")
+if (roboDeformedHigh) detected.add("deformed")
+if (inspection.noStraw) detected.add("no_straw")
+if (usingRoboflowFallback && roboNoStrawHigh) detected.add("no_straw")
+if (inspection.hole) detected.add("hole")
+if (roboHoleHigh) detected.add("hole")
+if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
+detected.addAll(weightDefects)
+if (!roboCartonDetected && "no_carton" in detected) {
+val reason = inspection.reason.trim()
+finishOnUi(
+"REJECT",
+buildString {
+append(sourceLabel)
+if (reason.isNotBlank()) {
+append('\n').append(if (usingRoboflowFallback) "Roboflow: " else "Gemini: ").append(reason)
+}
+append("\nClassification: ").append(detected.joinToString(" + "))
+append("\nNo Carton Detected in Frame")
+append("\nNo milk carton was detected by either vision model in the 3 captured angles.")
+weightDefects.firstOrNull()?.let { append("\nWeight defect: ").append(it) }
+append("\nPlease check the load-cell trigger, UART noise, and upstream conveyor.")
+},
+R.drawable.bg_badge_reject,
+annotatedList,
+debugLine
+)
+runOnUiThread {
+prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+updateSessionCounter()
+beep(90)
+vibrate(400)
+}
+return@execute
+}
+val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
+(frames.isEmpty() || roboGoodAngles != frames.size)
+val reason = inspection.reason.trim()
+val noteLine = if (usingRoboflowFallback) "Roboflow: $reason" else "Gemini: $reason"
+if (detected.isEmpty() && !fallbackUncertain && !inspection.rejected) {
+val details = buildString {
+append(sourceLabel).append('\n')
+if (reason.isNotBlank()) append(noteLine).append('\n')
+append("Classification: good")
+}
+finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
+runOnUiThread {
+prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
+updateSessionCounter()
+beep(220)
+vibrate(180)
+}
+} else {
+val details = buildString {
+append(sourceLabel).append('\n')
+if (reason.isNotBlank()) append(noteLine).append('\n')
+append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
+}
+finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
+runOnUiThread {
+prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
+updateSessionCounter()
+beep(90)
+vibrate(400)
+}
+}
+}
+}
+private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List, debug: String = "") {
+runOnUiThread {
+setTorch(false)
+isRunning = false
+btnStart.isEnabled = true
+tvCountdown.visibility = View.GONE
+reportCard.visibility = View.VISIBLE
+if (annotated.isNotEmpty()) img0.setImageBitmap(annotated[0])
+if (annotated.size > 1) img1.setImageBitmap(annotated[1])
+if (annotated.size > 2) img2.setImageBitmap(annotated[2])
+tvFinalVerdict.text = banner
+tvFinalVerdict.setBackgroundResource(backgroundRes)
+tvStructureResult.text = details
+tvDebug.text = debug
+}
+}
+// ------------------------------------------------------------------ images
+private fun resizeForUpload(src: Bitmap, maxDim: Int = UPLOAD_MAX_DIM): Bitmap {
+val maxSide = maxOf(src.width, src.height)
+if (maxSide <= maxDim) return src
+val scale = maxDim.toFloat() / maxSide
+val w = (src.width * scale).toInt().coerceAtLeast(1)
+val h = (src.height * scale).toInt().coerceAtLeast(1)
+return Bitmap.createScaledBitmap(src, w, h, true)
+}
+private fun Bitmap.toJpegBytes(quality: Int = JPEG_QUALITY): ByteArray {
+val out = ByteArrayOutputStream()
+compress(Bitmap.CompressFormat.JPEG, quality, out)
+return out.toByteArray()
+}
+override fun onDestroy() {
+setTorch(false)
+super.onDestroy()
+capturedFrames.forEach { it.recycle() }
+capturedFrames.clear()
+try {
+tone?.release()
+} catch (_: Throwable) {
+}
+tone = null
+executor.shutdown()
+pool.shutdown()
+}
+}
+
