@@ -88,10 +88,10 @@ class MainActivity : AppCompatActivity() {
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
-        const val GEMINI_MAX_DIM = 1024
-        const val GEMINI_JPEG_QUALITY = 90
+        const val GEMINI_MAX_DIM = 768
+        const val GEMINI_JPEG_QUALITY = 88
         const val MIN_CONFIDENCE = 0.25f
-        const val ROBO_CONF = 0.35f
+        const val ROBO_CONF = 0.50f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -545,13 +545,22 @@ class MainActivity : AppCompatActivity() {
                 if (weight > 220.0) weightDefects.add("overweight")
             }
 
+            // Union unique Gemini, high-confidence Roboflow, and weight defects.
+            val detected = linkedSetOf<String>()
+            if (inspection.deformed) detected.add("deformed")
+            if (roboDeformedHigh) detected.add("deformed")
+            if (inspection.noStraw) detected.add("no_straw")
+            if (roboNoStrawHigh) detected.add("no_straw")
+            if (inspection.hole) detected.add("hole")
+            if (roboHoleHigh) detected.add("hole")
+            if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
+            detected.addAll(weightDefects)
+
             // Only classify an empty frame when neither vision model found a carton.
-            if (!roboCartonDetected && (!inspection.cartonPresent || inspection.noCarton)) {
-                val classification = mutableListOf("no_carton")
-                classification.addAll(weightDefects)
+            if (!roboCartonDetected && "no_carton" in detected) {
                 finishOnUi(
                     "REJECT",
-                    "Classification: ${classification.joinToString(" + ")}\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles." +
+                    "Classification: ${detected.joinToString(" + ")}\nNo Carton Detected in Frame\nNo milk carton was detected by either vision model in the 3 captured angles." +
                         (weightDefects.firstOrNull()?.let { "\nWeight defect: $it" }.orEmpty()) +
                         "\nPlease check the load-cell trigger, UART noise, and upstream conveyor.",
                     R.drawable.bg_badge_reject,
@@ -568,18 +577,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Strict mutual exclusion: defects NEVER mix with good.
-            val detected = mutableListOf<String>()
-            listOf("deformed", "no_straw", "hole")
-                .forEach { defect ->
-                    when (defect) {
-                        "deformed" -> if (inspection.deformed || roboDeformedHigh) detected.add(defect)
-                        "no_straw" -> if (inspection.noStraw || roboNoStrawHigh) detected.add(defect)
-                        "hole" -> if (inspection.hole || roboHoleHigh) detected.add(defect)
-                    }
-                }
-            // Merge unique optical and gravimetric defects into the final verdict.
-            weightDefects.forEach { if (it !in detected) detected.add(it) }
-
             val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
                 (frames.isEmpty() || roboGoodAngles != frames.size)
             val reason = inspection.reason.trim()
