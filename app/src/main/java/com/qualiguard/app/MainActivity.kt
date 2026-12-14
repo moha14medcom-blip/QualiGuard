@@ -90,11 +90,10 @@ class MainActivity : AppCompatActivity() {
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
-        const val GEMINI_MAX_DIM = 1024
-        const val GEMINI_JPEG_QUALITY = 90
+        const val GEMINI_MAX_DIM = 768
+        const val GEMINI_JPEG_QUALITY = 85
         const val MIN_CONFIDENCE = 0.25f
-        const val ROBO_CONF = 0.45f
-        const val ROBO_DEFECT_CONF = 0.45f
+        const val ROBO_CONF = 0.55f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -468,7 +467,6 @@ val annotatedList = mutableListOf<Bitmap>()
 val debugParts = mutableListOf<String>()
 var roboHoleHigh = false
 var roboDeformedHigh = false
-var roboNoStrawHigh = false
 var roboCartonDetected = false
 var roboGoodAngles = 0
 for ((index, future) in roboFutures.withIndex()) {
@@ -490,14 +488,9 @@ roboCartonDetected = true
 }
 if (p.confidence >= ROBO_CONF) {
 when (label) {
-"no_straw", "nostraw", "missing_straw" -> roboNoStrawHigh = true
-"good" -> angleHasGood = true
-}
-}
-if (p.confidence >= ROBO_DEFECT_CONF) {
-when (label) {
 "hole", "puncture", "hole_or_puncture" -> roboHoleHigh = true
 "deformed", "deformation", "deformed_carton" -> roboDeformedHigh = true
+"good" -> angleHasGood = true
 }
 }
 }
@@ -551,14 +544,12 @@ val debugLine = debugParts.joinToString(" | ")
 frames.forEach { it.recycle() }
 val inspection = gemini ?: run {
 val fallbackPass = roboGoodAngles == frames.size && frames.isNotEmpty() &&
-!roboHoleHigh && !roboDeformedHigh && !roboNoStrawHigh
+!roboHoleHigh && !roboDeformedHigh
 GeminiVerdict(
 cartonPresent = roboCartonDetected,
 deformed = roboDeformedHigh,
 hole = roboHoleHigh,
-noStraw = roboNoStrawHigh,
-noCarton = !roboCartonDetected,
-rejected = !fallbackPass,
+noStraw = false,
 reason = if (fallbackPass) "Roboflow fallback: all captured angles classified good." else
 "Roboflow fallback: defect detected or result uncertain; inspection rejected."
 )
@@ -570,17 +561,14 @@ if (weight != null && weight > 0.0) {
 if (weight < 215.0) weightDefects.add("underweight")
 if (weight > 220.0) weightDefects.add("overweight")
 }
-// Union unique Gemini, Roboflow, and weight defects (trusting Gemini on straw presence).
-val detected = linkedSetOf<String>()
-if (inspection.deformed) detected.add("deformed")
-if (roboDeformedHigh) detected.add("deformed")
+// Union unique Gemini, Roboflow, and weight defects, with Gemini authoritative for straw presence.
+val detected = LinkedHashSet<String>()
+if (inspection.deformed || roboDeformedHigh) detected.add("deformed")
+if (inspection.hole || roboHoleHigh) detected.add("hole")
 if (inspection.noStraw) detected.add("no_straw")
-if (usingRoboflowFallback && roboNoStrawHigh) detected.add("no_straw")
-if (inspection.hole) detected.add("hole")
-if (roboHoleHigh) detected.add("hole")
-if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
+if (!inspection.cartonPresent && !roboCartonDetected) detected.add("no_carton")
 detected.addAll(weightDefects)
-if (!roboCartonDetected && "no_carton" in detected) {
+if (!inspection.cartonPresent && !roboCartonDetected) {
 val reason = inspection.reason.trim()
 finishOnUi(
 "REJECT",
@@ -611,7 +599,7 @@ val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
 (frames.isEmpty() || roboGoodAngles != frames.size)
 val reason = inspection.reason.trim()
 val noteLine = if (usingRoboflowFallback) "Roboflow: $reason" else "Gemini: $reason"
-if (detected.isEmpty() && !fallbackUncertain && !inspection.rejected) {
+if (detected.isEmpty() && !fallbackUncertain) {
 val details = buildString {
 append(sourceLabel).append('\n')
 if (reason.isNotBlank()) append(noteLine).append('\n')
