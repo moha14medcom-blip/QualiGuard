@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /** Verdict returned by the Gemini multi-angle vision inspector. */
 data class GeminiVerdict(
@@ -17,41 +18,10 @@ data class GeminiVerdict(
 )
 
 object GeminiClient {
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite")
+    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.0-flash")
     private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 45_000
-    private const val PROMPT = "You are an industrial quality control vision inspector for Tetra Pak milk cartons. " +
-        "Inspect all 3 images of the same carton and combine evidence across all angles. " +
-        "Report brief factual observations in shape_check, straw_check, and surface_check. " +
-        "A carton is deformed if ANY angle shows a dent, crush, collapsed corner, or structural deformation, even if a straw is attached. " +
-        "is_no_straw is true ONLY when NO drinking straw is visible in ANY of the 3 images. " +
-        "A straw is attached to only one side, so if it is visible in even ONE image, is_no_straw MUST be false. " +
-        "has_hole is true if ANY angle shows a puncture, tear, or leak. " +
-        "carton_present is true if a milk or juice carton is visible in the frames. Do not infer one defect from another."
-
-    private val RESPONSE_SCHEMA = JSONObject()
-        .put("type", "OBJECT")
-        .put(
-            "properties",
-            JSONObject()
-                .put("shape_check", JSONObject().put("type", "STRING"))
-                .put("straw_check", JSONObject().put("type", "STRING"))
-                .put("surface_check", JSONObject().put("type", "STRING"))
-                .put("carton_present", JSONObject().put("type", "BOOLEAN"))
-                .put("is_deformed", JSONObject().put("type", "BOOLEAN"))
-                .put("is_no_straw", JSONObject().put("type", "BOOLEAN"))
-                .put("has_hole", JSONObject().put("type", "BOOLEAN"))
-        )
-        .put(
-            "propertyOrdering",
-            JSONArray().put("shape_check").put("straw_check").put("surface_check")
-                .put("carton_present").put("is_deformed").put("is_no_straw").put("has_hole")
-        )
-        .put(
-            "required",
-            JSONArray().put("shape_check").put("straw_check").put("surface_check")
-                .put("carton_present").put("is_deformed").put("is_no_straw").put("has_hole")
-        )
+    private const val PROMPT = """You are inspecting a milk/juice carton photographed from 3 different angles. Look carefully at all 3 images together and answer in pure JSON ONLY (no markdown): {"carton_present": true/false, "deformed": true/false, "no_straw": true/false, "hole": true/false, "reason": "short explanation"}. Rules: 1) "deformed" = true if the carton body, corners, or walls look crushed, dented, bent, or squashed in ANY image. 2) "no_straw" = true ONLY if there is NO drinking straw visible on the carton in ANY of the 3 images (if you see a straw on even ONE angle, "no_straw" MUST be false). 3) "hole" = true if there is any puncture, tear, or leak."""
 
     fun inspect(jpegList: List<ByteArray>, apiKey: String): GeminiVerdict {
         val parts = JSONArray().put(JSONObject().put("text", PROMPT))
@@ -71,8 +41,7 @@ object GeminiClient {
                 "generationConfig",
                 JSONObject()
                     .put("temperature", 0.1)
-                    .put("responseMimeType", "application/json")
-                    .put("responseSchema", RESPONSE_SCHEMA)
+                    .put("maxOutputTokens", 512)
             ).toString()
         return parse(post(body, apiKey))
     }
@@ -83,7 +52,8 @@ object GeminiClient {
             for (attempt in 0..2) {
                 var connection: HttpURLConnection? = null
                 try {
-                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+                    val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
                     connection = (URL(url).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = CONNECT_TIMEOUT_MS; readTimeout = READ_TIMEOUT_MS; doOutput = true
                         setRequestProperty("Content-Type", "application/json")
@@ -110,18 +80,13 @@ object GeminiClient {
         val start = text.indexOf('{'); val end = text.lastIndexOf('}')
         val verdict = JSONObject(if (start >= 0 && end > start) text.substring(start, end + 1) else text)
         val cartonPresent = verdict.optBoolean("carton_present", false)
-        val reason = listOf(
-            verdict.optString("shape_check").takeIf { it.isNotBlank() }?.let { "Shape: $it" },
-            verdict.optString("straw_check").takeIf { it.isNotBlank() }?.let { "Straw: $it" },
-            verdict.optString("surface_check").takeIf { it.isNotBlank() }?.let { "Surface: $it" }
-        ).filterNotNull().joinToString(" ")
         return GeminiVerdict(
             cartonPresent = cartonPresent,
-            deformed = verdict.optBoolean("is_deformed", false),
-            hole = verdict.optBoolean("has_hole", false),
-            noStraw = verdict.optBoolean("is_no_straw", false),
+            deformed = verdict.optBoolean("deformed", false),
+            hole = verdict.optBoolean("hole", false),
+            noStraw = verdict.optBoolean("no_straw", false),
             noCarton = !cartonPresent,
-            reason = reason
+            reason = verdict.optString("reason")
         )
     }
 }

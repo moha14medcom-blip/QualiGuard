@@ -82,14 +82,15 @@ class MainActivity : AppCompatActivity() {
         const val KEY_T3 = "t3"
         const val KEY_DELAY_CONFIG_VERSION = "shot_delay_config_version"
         const val DELAY_CONFIG_VERSION = 1
-        const val KEY_GEMINI = "AQ.Ab8RN6KMhJy85mvrplVGBB0Hywv6ozpUnLToxfUyTGi7And0fw"
+        const val KEY_GEMINI = "gemini_api_key"
+        const val PRESET_GEMINI_API_KEY = "AQ.Ab8RN6KMhJy85mvrplVGBB0Hywv6ozpUnLToxfUyTGi7And0fw"
         const val KEY_PASS = "passed"
         const val KEY_REJECT = "rejected"
         const val CAMERA_CODE = 101
         const val UPLOAD_MAX_DIM = 1600
         const val JPEG_QUALITY = 92
         const val GEMINI_MAX_DIM = 768
-        const val GEMINI_JPEG_QUALITY = 88
+        const val GEMINI_JPEG_QUALITY = 85
         const val MIN_CONFIDENCE = 0.25f
         const val ROBO_CONF = 0.50f
     }
@@ -100,6 +101,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (PRESET_GEMINI_API_KEY != "REPLACE_WITH_KEY") {
+            prefs.edit().putString(KEY_GEMINI, PRESET_GEMINI_API_KEY).apply()
+        }
 
         viewFinder = findViewById(R.id.viewFinder)
         etDelay1 = findViewById(R.id.etDelay1)
@@ -174,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         etDelay1.setText(prefs.getInt(KEY_T1, 2).toString())
         etDelay2.setText(prefs.getInt(KEY_T2, 9).toString())
         etDelay3.setText(prefs.getInt(KEY_T3, 12).toString())
-        etApiKey.setText(prefs.getString(KEY_GEMINI, "").orEmpty())
+        etApiKey.setText(prefs.getString(KEY_GEMINI, PRESET_GEMINI_API_KEY).orEmpty())
     }
 
     private fun saveDelays() {
@@ -432,7 +436,6 @@ class MainActivity : AppCompatActivity() {
 
             // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
             val annotatedList = mutableListOf<Bitmap>()
-            val debugParts = mutableListOf<String>()
             var roboHoleHigh = false
             var roboDeformedHigh = false
             var roboNoStrawHigh = false
@@ -441,13 +444,6 @@ class MainActivity : AppCompatActivity() {
 
             for ((index, future) in roboFutures.withIndex()) {
                 val preds = try { future.get() } catch (t: Throwable) { emptyList<Prediction>() }
-
-                val rawText = if (preds.isEmpty()) {
-                    "none"
-                } else {
-                    preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.confidence)})" }
-                }
-                debugParts.add("A${index + 1}: $rawText")
 
                 var angleHasGood = false
                 for (p in preds) {
@@ -511,13 +507,14 @@ class MainActivity : AppCompatActivity() {
                 null
             }
             val usingRoboflowFallback = gemini == null
-            if (usingRoboflowFallback) {
-                val msg = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
-                debugParts.add("Gemini unavailable ($msg); using conservative Roboflow fallback")
+            val aiDiagnostic = if (usingRoboflowFallback) {
+                val error = geminiError.get().orEmpty().ifBlank { "Gemini did not return a verdict" }
+                    .replace(Regex("\\s+"), " ")
+                    .take(160)
+                "AI: Roboflow Only (Gemini: $error)"
             } else {
-                gemini?.let { if (it.reason.isNotBlank()) debugParts.add("Gemini: ${it.reason}") }
+                "AI: Gemini + Roboflow"
             }
-            val debugLine = debugParts.joinToString(" | ")
 
             frames.forEach { it.recycle() }
 
@@ -545,12 +542,12 @@ class MainActivity : AppCompatActivity() {
                 if (weight > 220.0) weightDefects.add("overweight")
             }
 
-            // Union unique Gemini, high-confidence Roboflow, and weight defects.
+            // Gemini owns the straw verdict; high-confidence Roboflow detections may add other defects.
             val detected = linkedSetOf<String>()
             if (inspection.deformed) detected.add("deformed")
             if (roboDeformedHigh) detected.add("deformed")
-            if (inspection.noStraw) detected.add("no_straw")
-            if (roboNoStrawHigh) detected.add("no_straw")
+            val noStrawDetected = if (usingRoboflowFallback) roboNoStrawHigh else inspection.noStraw
+            if (noStrawDetected) detected.add("no_straw")
             if (inspection.hole) detected.add("hole")
             if (roboHoleHigh) detected.add("hole")
             if (!inspection.cartonPresent || inspection.noCarton) detected.add("no_carton")
@@ -565,7 +562,7 @@ class MainActivity : AppCompatActivity() {
                         "\nPlease check the load-cell trigger, UART noise, and upstream conveyor.",
                     R.drawable.bg_badge_reject,
                     annotatedList,
-                    debugLine
+                    aiDiagnostic
                 )
                 runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
@@ -586,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                     append("Classification: good")
                     if (reason.isNotBlank()) append("\n").append(reason)
                 }
-                finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, debugLine)
+                finishOnUi("PASS", details, R.drawable.bg_badge_pass, annotatedList, aiDiagnostic)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_PASS, prefs.getInt(KEY_PASS, 0) + 1).apply()
                     updateSessionCounter()
@@ -599,7 +596,7 @@ class MainActivity : AppCompatActivity() {
                     append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
                     if (reason.isNotBlank()) append("\n").append(reason)
                 }
-                finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
+                finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, aiDiagnostic)
                 runOnUiThread {
                     prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
                     updateSessionCounter()
@@ -626,6 +623,9 @@ class MainActivity : AppCompatActivity() {
             tvFinalVerdict.setBackgroundResource(backgroundRes)
             tvStructureResult.text = details
             tvDebug.text = debug
+            tvDebug.textSize = 10f
+            tvDebug.setTextColor(Color.DKGRAY)
+            tvDebug.visibility = if (debug.isBlank()) View.GONE else View.VISIBLE
         }
     }
 
