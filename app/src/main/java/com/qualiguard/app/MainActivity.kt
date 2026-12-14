@@ -414,7 +414,7 @@ finishOnUi(
 "REJECT",
 "Classification: no_carton\nNo Carton Detected in Frame\nUnable to capture usable frames. Check the camera and upstream carton flow.",
 R.drawable.bg_badge_reject,
-mutableListOf()
+mutableListOf<Bitmap>()
 )
 runOnUiThread {
 prefs.edit().putInt(KEY_REJECT, prefs.getInt(KEY_REJECT, 0) + 1).apply()
@@ -422,8 +422,8 @@ updateSessionCounter()
 }
 return@execute
 }
-val frames = mutableListOf()
-val geminiList = mutableListOf()
+val frames = mutableListOf<Bitmap>()
+val geminiList = mutableListOf<ByteArray>()
 for (frame in capturedFrames) {
 val scaled = resizeForUpload(frame)
 frames.add(scaled)
@@ -438,7 +438,7 @@ val geminiError = AtomicReference<String?>(null)
 // Stage 1 (Roboflow): per-angle bounding-box localization, run in parallel.
 val roboFutures = frames.map { bmp ->
 val bytes = bmp.toJpegBytes()
-pool.submit(Callable<List> {
+pool.submit(Callable<List<Prediction>> {
 try {
 RoboflowClient.detect(bytes)
 } catch (t: Throwable) {
@@ -464,8 +464,8 @@ null
 }
 })
 // ---- Stage 1: collect boxes and annotate the 3 thumbnails.
-val annotatedList = mutableListOf()
-val debugParts = mutableListOf()
+val annotatedList = mutableListOf<Bitmap>()
+val debugParts = mutableListOf<String>()
 var roboHoleHigh = false
 var roboDeformedHigh = false
 var roboNoStrawHigh = false
@@ -481,7 +481,7 @@ preds.joinToString(", ") { "${it.label}(${String.format(Locale.US, "%.2f", it.co
 debugParts.add("A${index + 1}: $rawText")
 var angleHasGood = false
 for (p in preds) {
-val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "").trim('')
+val label = p.label.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
 if (p.confidence >= MIN_CONFIDENCE && label in setOf(
 "hole", "puncture", "hole_or_puncture", "deformed", "deformation", "deformed_carton",
 "no_straw", "nostraw", "missing_straw", "good"
@@ -565,13 +565,13 @@ reason = if (fallbackPass) "Roboflow fallback: all captured angles classified go
 }
 val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI VERIFIED"
 val weight = Phase2Integration.currentWeight()
-val weightDefects = mutableListOf()
+val weightDefects = mutableListOf<String>()
 if (weight != null && weight > 0.0) {
 if (weight < 215.0) weightDefects.add("underweight")
 if (weight > 220.0) weightDefects.add("overweight")
 }
 // Union unique Gemini, Roboflow, and weight defects (trusting Gemini on straw presence).
-val detected = linkedSetOf()
+val detected = linkedSetOf<String>()
 if (inspection.deformed) detected.add("deformed")
 if (roboDeformedHigh) detected.add("deformed")
 if (inspection.noStraw) detected.add("no_straw")
@@ -640,7 +640,7 @@ vibrate(400)
 }
 }
 }
-private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List, debug: String = "") {
+private fun finishOnUi(banner: String, details: String, backgroundRes: Int, annotated: List<Bitmap>, debug: String = "") {
 runOnUiThread {
 setTorch(false)
 isRunning = false
