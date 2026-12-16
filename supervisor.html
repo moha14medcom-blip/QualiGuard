@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0F172A">
+  <title>QualiGuard | Supervisor Gate</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #0F172A;
+      --panel: #1E293B;
+      --raised: #243650;
+      --border: #334155;
+      --muted: #94A3B8;
+      --text: #E2E8F0;
+      --white: #F8FAFC;
+      --blue: #38BDF8;
+      --emerald: #10B981;
+      --rose: #F43F5E;
+      --amber: #FBBF24;
+      --mono: "JetBrains Mono", monospace;
+      font-family: "Inter", sans-serif;
+      background: var(--canvas);
+      color: var(--text);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 10% -15%, rgba(56, 189, 248, .14), transparent 38rem),
+        radial-gradient(ellipse at 95% 0%, rgba(129, 140, 248, .1), transparent 32rem),
+        var(--canvas);
+    }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1440px; margin: 0 auto; padding: 30px clamp(16px, 4vw, 54px) 48px; }
+    .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    .eyebrow, .kicker { color: var(--blue); font-size: .68rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 8px 0 8px; color: var(--white); font-size: clamp(1.7rem, 3vw, 2.45rem); letter-spacing: -.05em; }
+    .subtitle { max-width: 760px; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.65; }
+    .top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+    .connection { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(56,189,248,.35); border-radius: 999px; padding: 9px 12px; color: #BAE6FD; background: rgba(56,189,248,.08); font-size: .67rem; font-weight: 800; letter-spacing: .07em; white-space: nowrap; }
+    .connection.online { color: #A7F3D0; border-color: rgba(16,185,129,.35); background: rgba(16,185,129,.08); }
+    .connection.error { color: #FECDD3; border-color: rgba(244,63,94,.4); background: rgba(244,63,94,.08); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 12px rgba(56,189,248,.7); }
+    .online .dot { background: var(--emerald); box-shadow: 0 0 12px rgba(16,185,129,.8); }
+    .error .dot { background: var(--rose); box-shadow: 0 0 12px rgba(244,63,94,.8); }
+    .button { border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; color: var(--text); background: var(--panel); font-size: .75rem; font-weight: 700; transition: .16s ease; text-decoration: none; }
+    .button:hover { border-color: #64748B; background: #293A53; transform: translateY(-1px); }
+    .button.primary { border-color: rgba(56,189,248,.5); color: #BAE6FD; background: rgba(56,189,248,.12); }
+    .button.hold { border-color: rgba(251,191,36,.48); color: #FDE68A; background: rgba(251,191,36,.1); }
+    .button.release { border-color: rgba(16,185,129,.48); color: #A7F3D0; background: rgba(16,185,129,.12); }
+    .button.small { padding: 8px 10px; font-size: .68rem; }
+    .mode-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; margin-bottom: 16px; padding: 18px 20px; border: 1px solid rgba(56,189,248,.24); border-radius: 14px; background: linear-gradient(120deg, rgba(30,41,59,.98), rgba(31,52,79,.94)); box-shadow: 0 14px 36px rgba(2,6,23,.18); }
+    .mode-panel.paused { border-color: rgba(251,191,36,.38); background: linear-gradient(120deg, rgba(30,41,59,.98), rgba(69,55,33,.52)); }
+    .mode-title { margin: 4px 0 5px; color: var(--white); font-size: 1rem; font-weight: 800; }
+    .mode-copy { color: var(--muted); font-size: .74rem; line-height: 1.55; }
+    .mode-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+    .delay-control { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .68rem; white-space: nowrap; }
+    input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 8px; outline: none; padding: 10px 11px; color: var(--text); background: rgba(15,23,42,.8); font-family: var(--mono); font-size: .75rem; }
+    input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(56,189,248,.12); }
+    .delay-control input { width: 68px; padding: 8px; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat, .panel, .inspection-card { border: 1px solid rgba(51,65,85,.92); border-radius: 13px; background: linear-gradient(145deg, rgba(30,41,59,.97), rgba(24,35,53,.96)); box-shadow: 0 12px 30px rgba(2,6,23,.14); }
+    .stat { padding: 15px 17px; }
+    .stat-label { color: var(--muted); font-size: .67rem; font-weight: 700; }
+    .stat-value { margin-top: 7px; color: var(--white); font: 600 1.28rem var(--mono); }
+    .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 23px 0 12px; }
+    h2 { margin: 5px 0 0; color: var(--white); font-size: 1rem; letter-spacing: -.02em; }
+    .section-note { color: var(--muted); font-size: .69rem; text-align: right; }
+    .cards { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 13px; }
+    .inspection-card { min-width: 0; padding: 17px; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+    .carton-id { color: var(--white); font: 600 .83rem var(--mono); overflow-wrap: anywhere; }
+    .timestamp { margin-top: 5px; color: #64748B; font-size: .65rem; }
+    .badge { display: inline-flex; flex: 0 0 auto; border-radius: 999px; padding: 5px 9px; font-size: .62rem; font-weight: 800; letter-spacing: .05em; }
+    .badge.pass { color: #A7F3D0; background: rgba(16,185,129,.14); }
+    .badge.reject { color: #FECDD3; background: rgba(244,63,94,.14); }
+    .badge.pending { color: #BAE6FD; background: rgba(56,189,248,.12); }
+    .badge.queued { color: #FDE68A; background: rgba(251,191,36,.13); }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 12px 0; }
+    .metric { padding: 10px; border: 1px solid rgba(51,65,85,.72); border-radius: 9px; background: rgba(15,23,42,.38); }
+    .metric-label { color: var(--muted); font-size: .61rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .metric-value { margin-top: 6px; color: var(--white); font: 500 .85rem var(--mono); overflow-wrap: anywhere; }
+    .defects-label { margin: 13px 0 7px; color: var(--muted); font-size: .64rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+    .tag { border: 1px solid rgba(244,63,94,.25); border-radius: 999px; padding: 4px 8px; color: #FECDD3; background: rgba(244,63,94,.08); font-size: .63rem; font-weight: 700; }
+    .tag.clear { border-color: rgba(16,185,129,.25); color: #A7F3D0; background: rgba(16,185,129,.07); }
+    .weight-editor { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(51,65,85,.7); }
+    .weight-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .weight-head strong { color: var(--white); font-size: .74rem; }
+    .weight-head span { color: var(--muted); font-size: .64rem; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .preset { border: 1px solid var(--border); border-radius: 7px; padding: 7px 8px; color: #CBD5E1; background: rgba(15,23,42,.65); font: 500 .62rem var(--mono); }
+    .preset:hover, .preset.active { border-color: rgba(56,189,248,.55); color: #BAE6FD; background: rgba(56,189,248,.1); }
+    .manual-row { display: flex; align-items: center; gap: 8px; }
+    .manual-row input { flex: 1; }
+    .verdict-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+    .actuator { color: var(--muted); font: 500 .65rem var(--mono); }
+    .card-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .empty { grid-column: 1/-1; padding: 34px 16px; border: 1px dashed var(--border); border-radius: 13px; color: var(--muted); text-align: center; font-size: .78rem; }
+    .queue-list { display: grid; gap: 8px; }
+    .queue-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; border: 1px solid rgba(251,191,36,.18); border-radius: 9px; background: rgba(251,191,36,.045); }
+    .queue-id { color: var(--text); font: 500 .69rem var(--mono); overflow-wrap: anywhere; }
+    .queue-meta { margin-top: 3px; color: var(--muted); font-size: .62rem; }
+    .message { min-height: 17px; margin: 12px 0 0; color: var(--muted); font-size: .69rem; }
+    .message.error { color: #FECDD3; }
+    .footer { margin-top: 25px; color: #64748B; font-size: .65rem; text-align: right; }
+    @media (max-width: 900px) { .topbar { flex-direction: column; } .top-actions { justify-content: flex-start; } .mode-panel { grid-template-columns: 1fr; } .mode-actions { justify-content: flex-start; } .cards { grid-template-columns: 1fr; } }
+    @media (max-width: 580px) { .stats { grid-template-columns: repeat(2,minmax(0,1fr)); } .section-head { align-items: flex-start; flex-direction: column; } .section-note { text-align: left; } .manual-row { align-items: stretch; flex-direction: column; } .manual-row .button { width: 100%; } .queue-row { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">Quality control · live supervisor gate</div>
+        <h1>Supervisor Override &amp; Batch Queue</h1>
+        <p class="subtitle">Review every carton, correct its measured weight, and approve the final actuator verdict before the inspection reaches the factory dashboard.</p>
+      </div>
+      <div class="top-actions">
+        <span class="connection" id="connection"><i class="dot"></i><span>CONNECTING</span></span>
+        <a class="button" href="./index.html">Open Main Dashboard ↗</a>
+      </div>
+    </header>
+
+    <section class="mode-panel" id="modePanel">
+      <div>
+        <div class="kicker" id="modeKicker">LIVE RELEASE</div>
+        <div class="mode-title" id="modeTitle">Dashboard sync is active</div>
+        <div class="mode-copy" id="modeCopy">Confirmed cartons are sent directly to the factory dashboard.</div>
+      </div>
+      <div class="mode-actions">
+        <label class="delay-control" for="autoDelay">Auto-send after
+          <input id="autoDelay" type="number" min="0" max="60" step="1" value="0" aria-label="Auto-forward delay in seconds">
+          sec (0 = off)
+        </label>
+        <button class="button hold" id="modeToggle" type="button">Pause Dashboard Sync (Hold)</button>
+      </div>
+    </section>
+
+    <section class="stats" aria-label="Supervisor gate summary">
+      <div class="stat"><div class="stat-label">Awaiting review</div><div class="stat-value" id="statPending">0</div></div>
+      <div class="stat"><div class="stat-label">Queued for batch release</div><div class="stat-value" id="statQueued">0</div></div>
+      <div class="stat"><div class="stat-label">Released this session</div><div class="stat-value" id="statReleased">0</div></div>
+      <div class="stat"><div class="stat-label">Last database sync</div><div class="stat-value" id="statSync">—</div></div>
+    </section>
+
+    <section id="queueSection" hidden>
+      <div class="section-head">
+        <div><div class="kicker">Hold queue</div><h2>Batch waiting for release</h2></div>
+        <div class="section-note" id="queueDescription">Queue is retained on this supervisor device.</div>
+      </div>
+      <div class="panel" style="padding:12px">
+        <div class="queue-list" id="queueList"></div>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <div><div class="kicker">Incoming stream</div><h2>Carton inspections</h2></div>
+      <div class="section-note">Pending inspections refresh every 1.5 seconds</div>
+    </div>
+    <section class="cards" id="inspectionCards" aria-live="polite">
+      <div class="empty">Waiting for carton inspections from the Android app…</div>
+    </section>
+    <p class="message" id="message" role="status"></p>
+    <footer class="footer">Weight rule: 215.0–220.0 g · zero is treated as unweighed · Optical defects always reject</footer>
+  </main>
+
+  <script>
+    "use strict";
+    const DATABASE_ROOT = "https://qualiguard-23efd-default-rtdb.firebaseio.com";
+    const PENDING_URL = `${DATABASE_ROOT}/pending_inspections.json`;
+    const FACTORY_URL = `${DATABASE_ROOT}/factory_logs.json`;
+    const STATE_KEY = "qualiguard_supervisor_gate_v1";
+    const OPTICAL_DEFECTS = ["deformed", "no_straw", "hole", "no_carton"];
+    const PRESETS = [
+      { weight: 0, label: "0.0 g · Unweighed" },
+      { weight: 165, label: "165.0 g · Heavy Sip" },
+      { weight: 195, label: "195.0 g · Light Sip" },
+      { weight: 218, label: "218.0 g · Nominal" },
+      { weight: 235, label: "235.0 g · Overweight" }
+    ];
+    let gate = loadState();
+    let records = {};
+    let releasedThisSession = 0;
+    let timers = new Map();
+    let writeTimers = new Map();
+    let polling = false;
+
+    function loadState() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STATE_KEY) || "{}");
+        return {
+          paused: Boolean(saved.paused),
+          queue: Array.isArray(saved.queue) ? saved.queue : [],
+          autoDelay: Number.isFinite(Number(saved.autoDelay)) ? Math.max(0, Math.min(60, Number(saved.autoDelay))) : 0
+        };
+      } catch (error) {
+        console.warn("Supervisor queue state could not be loaded", error);
+        return { paused: false, queue: [], autoDelay: 0 };
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STATE_KEY, JSON.stringify(gate));
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function getOpticalDefects(record) {
+      const source = Array.isArray(record.defects)
+        ? record.defects
+        : String(record.defect || "").split(/[,;+]/);
+      return [...new Set(source.map(item => String(item).trim().toLowerCase())
+        .filter(item => OPTICAL_DEFECTS.includes(item)))];
+    }
+
+    function computeVerdict(record, weight) {
+      const optical = getOpticalDefects(record);
+      const measured = Number(weight);
+      const unweighed = !Number.isFinite(measured) || measured === 0;
+      const outOfRange = !unweighed && (measured < 215 || measured > 220);
+      const defects = [...optical];
+      if (outOfRange) defects.push(measured < 215 ? "underweight" : "overweight");
+      const status = optical.length === 0 && !outOfRange ? "PASS" : "REJECT";
+      const weightStatus = unweighed ? "UNWEIGHED" : measured < 215 ? "UNDERWEIGHT" : measured > 220 ? "OVERWEIGHT" : "IN_RANGE";
+      return {
+        weight: unweighed ? null : measured,
+        defects,
+        defect: defects.length ? defects.join(", ") : "none",
+        verdict: status,
+        status,
+        actuator: status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT",
+        tx_command: status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT",
+        weight_status: weightStatus
+      };
+    }
+
+    async function request(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}`);
+      return response.json();
+    }
+
+    function patchPending(id, values) {
+      return request(`${DATABASE_ROOT}/pending_inspections/${encodeURIComponent(id)}.json`, {
+        method: "PATCH",
+        body: JSON.stringify(values)
+      });
+    }
+
+    function addToQueue(id, record) {
+      const existing = gate.queue.find(item => item.id === id);
+      if (existing) existing.record = record;
+      else gate.queue.push({ id, record });
+      saveState();
+    }
+
+    function queueContains(id) {
+      return gate.queue.some(item => item.id === id);
+    }
+
+    function displayWeight(record) {
+      if (record.weight === null || record.weight === undefined || record.weight === "") return 0;
+      const value = Number(record.weight);
+      return Number.isFinite(value) && value >= 0 ? value : 0;
+    }
+
+    function orderedRecords() {
+      return Object.entries(records)
+        .filter(([, record]) => !record.dashboard_released)
+        .sort((a, b) => {
+          const first = Date.parse(a[1].timestamp || a[1].created_at || "") || 0;
+          const second = Date.parse(b[1].timestamp || b[1].created_at || "") || 0;
+          return first - second || a[0].localeCompare(b[0]);
+        });
+    }
+
+    function formatTimestamp(record) {
+      const date = new Date(record.timestamp || record.created_at || record.time || Date.now());
+      return Number.isNaN(date.getTime()) ? "Timestamp unavailable" : date.toLocaleString();
+    }
+
+    function render() {
+      const pendingItems = orderedRecords();
+      document.getElementById("statPending").textContent = pendingItems.filter(([, record]) => !record.supervisor_confirmed).length;
+      document.getElementById("statQueued").textContent = gate.queue.length;
+      document.getElementById("statReleased").textContent = releasedThisSession;
+      document.getElementById("statSync").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      document.getElementById("modePanel").classList.toggle("paused", gate.paused);
+      document.getElementById("modeKicker").textContent = gate.paused ? "HOLD MODE · BATCH GATE" : "LIVE RELEASE";
+      document.getElementById("modeTitle").textContent = gate.paused ? "Dashboard sync is paused" : "Dashboard sync is active";
+      document.getElementById("modeCopy").textContent = gate.paused
+        ? "Confirmed inspections remain queued here. Resume to send the full batch to the main dashboard in chronological order."
+        : "Confirmed cartons are sent directly to the factory dashboard.";
+      document.getElementById("modeToggle").className = `button ${gate.paused ? "release" : "hold"}`;
+      document.getElementById("modeToggle").textContent = gate.paused
+        ? `Resume & Send All to Dashboard (${gate.queue.length} queued)`
+        : "Pause Dashboard Sync (Hold)";
+
+      const queueSection = document.getElementById("queueSection");
+      queueSection.hidden = !gate.paused && gate.queue.length === 0;
+      document.getElementById("queueDescription").textContent = gate.paused
+        ? "Confirmed cartons stay here until you resume dashboard sync."
+        : "Queue is empty; dashboard sync is live.";
+      document.getElementById("queueList").innerHTML = gate.queue.length
+        ? gate.queue.map((item, index) => {
+          const record = records[item.id] || item.record || {};
+          const verdict = record.verdict || record.status || "PENDING";
+          return `<div class="queue-row">
+            <div><div class="queue-id">${escapeHtml(record.carton_id || item.id)}</div>
+              <div class="queue-meta">${escapeHtml(formatTimestamp(record))} · ${escapeHtml(record.weight ?? "Unweighed")} g · ${escapeHtml(verdict)}</div>
+            </div><span class="badge queued">BATCH ${String(index + 1).padStart(2, "0")}</span>
+          </div>`;
+        }).join("")
+        : `<div class="empty">No cartons are queued for batch release.</div>`;
+
+      const container = document.getElementById("inspectionCards");
+      if (!pendingItems.length) {
+        container.innerHTML = `<div class="empty">${gate.paused ? "No incoming cartons. New inspections will be held here automatically." : "Waiting for carton inspections from the Android app…"}</div>`;
+        return;
+      }
+      const activeInput = document.activeElement?.matches?.('[data-role="manual-weight"]')
+        ? {
+          id: document.activeElement.closest(".inspection-card")?.dataset.id,
+          value: document.activeElement.value,
+          start: document.activeElement.selectionStart,
+          end: document.activeElement.selectionEnd
+        }
+        : null;
+      container.innerHTML = pendingItems.map(([id, record]) => renderCard(id, record)).join("");
+      attachCardHandlers(container);
+      if (activeInput?.id) {
+        const input = container.querySelector(`[data-id="${CSS.escape(activeInput.id)}"] [data-role="manual-weight"]`);
+        if (input) {
+          input.value = activeInput.value;
+          input.focus();
+          try { input.setSelectionRange(activeInput.start, activeInput.end); } catch { /* number inputs do not expose selection ranges */ }
+        }
+      }
+    }
+
+    function renderCard(id, record) {
+      const weight = displayWeight(record);
+      const calculated = computeVerdict(record, weight);
+      const confirmed = Boolean(record.supervisor_confirmed);
+      const queued = queueContains(id);
+      const label = record.carton_id || id;
+      const rawWeight = record.raw_weight !== undefined ? record.raw_weight : (record.original_weight !== undefined ? record.original_weight : record.weight);
+      const optical = getOpticalDefects(record);
+      const tags = optical.length
+        ? optical.map(defect => `<span class="tag">${escapeHtml(defect.replaceAll("_", " "))}</span>`).join("")
+        : `<span class="tag clear">No optical defects</span>`;
+      const disabled = record.supervisor_confirmed ? " disabled" : "";
+      const badge = `<span class="badge ${calculated.status === "PASS" ? "pass" : "reject"}">${escapeHtml(calculated.status)}</span>`;
+      const buttonText = confirmed
+        ? (gate.paused ? "Confirmed · In Batch Queue" : "Retry Dashboard Send")
+        : (gate.paused ? "Confirm & Queue" : "Confirm & Send");
+      const buttonClass = confirmed && gate.paused ? "button small" : "button primary small";
+      return `<article class="inspection-card" data-id="${escapeHtml(id)}">
+        <div class="card-head">
+          <div><div class="carton-id">${escapeHtml(label)}</div><div class="timestamp">${escapeHtml(formatTimestamp(record))}</div></div>
+          ${queued && gate.paused ? `<span class="badge queued">QUEUED</span>` : confirmed ? `<span class="badge pending">SUPERVISOR APPROVED</span>` : `<span class="badge pending">AWAITING REVIEW</span>`}
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="metric-label">Raw measured weight</div><div class="metric-value">${escapeHtml(rawWeight ?? "Unweighed")} g</div></div>
+          <div class="metric"><div class="metric-label">Current override</div><div class="metric-value" data-role="weight-readout">${weight.toFixed(1)} g${weight === 0 ? " · Unweighed" : ""}</div></div>
+        </div>
+        <div class="defects-label">Optical inspection</div>
+        <div class="tags">${tags}</div>
+        <div class="weight-editor">
+          <div class="weight-head"><strong>Live weight override</strong><span>Verdict recalculates immediately</span></div>
+          <div class="presets">${PRESETS.map(preset => `<button class="preset ${weight === preset.weight ? "active" : ""}" type="button" data-weight="${preset.weight}"${disabled}>${escapeHtml(preset.label)}</button>`).join("")}</div>
+          <div class="manual-row">
+            <input data-role="manual-weight" type="number" min="0" step="0.1" value="${weight.toFixed(1)}" aria-label="Manual weight in grams for ${escapeHtml(label)}"${disabled}>
+            <button type="button" class="button small" data-action="apply-weight"${disabled}>Apply weight</button>
+          </div>
+        </div>
+        <div class="verdict-line">${badge}<span class="actuator" data-role="actuator">${escapeHtml(calculated.actuator)}</span></div>
+        <div class="card-actions">
+          ${confirmed && gate.paused ? "" : `<button class="${buttonClass}" type="button" data-action="confirm">${buttonText}</button>`}
+        </div>
+      </article>`;
+    }
+
+    function attachCardHandlers(container) {
+      container.querySelectorAll(".inspection-card").forEach(card => {
+        const id = card.dataset.id;
+        const input = card.querySelector('[data-role="manual-weight"]');
+        card.querySelectorAll("[data-weight]").forEach(button => {
+          button.addEventListener("click", () => updateWeight(id, Number(button.dataset.weight)));
+        });
+        input.addEventListener("input", () => {
+          const value = Number(input.value);
+          if (input.value !== "" && Number.isFinite(value) && value >= 0) updateWeight(id, value, false, false);
+        });
+        card.querySelector('[data-action="apply-weight"]')?.addEventListener("click", () => {
+          const value = Number(input.value);
+          if (input.value === "" || !Number.isFinite(value) || value < 0) {
+            showMessage("Enter a valid non-negative carton weight.", true);
+            return;
+          }
+          updateWeight(id, value, true);
+        });
+        card.querySelector('[data-action="confirm"]')?.addEventListener("click", () => confirmInspection(id));
+      });
+    }
+
+    function updateWeight(id, weight, persist = true, refresh = true) {
+      const record = records[id];
+      if (!record) return;
+      if (record.raw_weight === undefined) record.raw_weight = record.weight ?? null;
+      Object.assign(record, computeVerdict(record, weight));
+      if (gate.paused) addToQueue(id, record);
+      if (refresh) render();
+      else repaintCard(id);
+      if (!persist) {
+        clearTimeout(writeTimers.get(id));
+        writeTimers.set(id, setTimeout(() => persistWeight(id), 280));
+      } else {
+        persistWeight(id);
+      }
+      if (!gate.paused && !record.supervisor_confirmed && gate.autoDelay > 0) scheduleAutoConfirm(id);
+      else cancelAutoConfirm(id);
+    }
+
+    function repaintCard(id) {
+      const card = [...document.querySelectorAll(".inspection-card")].find(item => item.dataset.id === id);
+      const record = records[id];
+      if (!card || !record) return;
+      const verdict = computeVerdict(record, displayWeight(record));
+      const badge = card.querySelector(".verdict-line .badge");
+      badge.className = `badge ${verdict.status === "PASS" ? "pass" : "reject"}`;
+      badge.textContent = verdict.status;
+      card.querySelector('[data-role="actuator"]').textContent = verdict.actuator;
+      const displayedWeight = displayWeight(record);
+      card.querySelector('[data-role="weight-readout"]').textContent =
+        `${displayedWeight.toFixed(1)} g${displayedWeight === 0 ? " · Unweighed" : ""}`;
+      card.querySelectorAll("[data-weight]").forEach(button => {
+        button.classList.toggle("active", Number(button.dataset.weight) === displayedWeight);
+      });
+      if (gate.paused) {
+        const item = gate.queue.find(entry => entry.id === id);
+        if (item) item.record = record;
+        saveState();
+      }
+    }
+
+    async function persistWeight(id) {
+      const record = records[id];
+      if (!record) return;
+      try {
+        await patchPending(id, {
+          raw_weight: record.raw_weight,
+          weight: record.weight,
+          defect: record.defect,
+          defects: record.defects,
+          weight_status: record.weight_status,
+          status: record.status,
+          verdict: record.verdict,
+          actuator: record.actuator,
+          tx_command: record.tx_command
+        });
+        showMessage(`Updated ${record.carton_id || id}: ${record.verdict} · ${record.actuator}`);
+      } catch (error) {
+        showMessage(`Could not save weight override: ${error.message}`, true);
+      }
+    }
+
+    function scheduleAutoConfirm(id) {
+      cancelAutoConfirm(id);
+      const timer = setTimeout(() => confirmInspection(id), gate.autoDelay * 1000);
+      timers.set(id, timer);
+    }
+
+    function cancelAutoConfirm(id) {
+      if (timers.has(id)) clearTimeout(timers.get(id));
+      timers.delete(id);
+    }
+
+    async function confirmInspection(id) {
+      const record = records[id];
+      if (!record) return;
+      cancelAutoConfirm(id);
+      const decision = computeVerdict(record, displayWeight(record));
+      Object.assign(record, decision, { supervisor_confirmed: true });
+      if (gate.paused) addToQueue(id, record);
+      try {
+        await patchPending(id, {
+          weight: record.weight,
+          defect: record.defect,
+          defects: record.defects,
+          weight_status: record.weight_status,
+          status: record.status,
+          verdict: record.verdict,
+          actuator: record.actuator,
+          tx_command: record.tx_command,
+          supervisor_confirmed: true,
+          supervisor_confirmed_at: new Date().toISOString()
+        });
+        render();
+        if (gate.paused) {
+          showMessage(`${record.carton_id || id} confirmed and held in the batch queue.`);
+        } else {
+          await sendToDashboard(id, record);
+        }
+      } catch (error) {
+        record.supervisor_confirmed = false;
+        showMessage(`Could not confirm inspection: ${error.message}`, true);
+        render();
+      }
+    }
+
+    async function sendToDashboard(id, record) {
+      try {
+        const payload = {
+          ...record,
+          source_pending_id: id,
+          dashboard_released: true,
+          dashboard_released_at: new Date().toISOString()
+        };
+        await request(FACTORY_URL, { method: "POST", body: JSON.stringify(payload) });
+        await patchPending(id, { dashboard_released: true, dashboard_released_at: payload.dashboard_released_at });
+        gate.queue = gate.queue.filter(item => item.id !== id);
+        releasedThisSession++;
+        saveState();
+        showMessage(`${record.carton_id || id} sent to the factory dashboard.`);
+        render();
+        return true;
+      } catch (error) {
+        showMessage(`Dashboard send failed for ${record.carton_id || id}. Use Retry Dashboard Send. ${error.message}`, true);
+        render();
+        return false;
+      }
+    }
+
+    async function flushQueue() {
+      if (polling) return;
+      polling = true;
+      const toggle = document.getElementById("modeToggle");
+      toggle.disabled = true;
+      try {
+        const batch = [...gate.queue].sort((a, b) => {
+          const first = Date.parse((records[a.id] || a.record).timestamp || "") || 0;
+          const second = Date.parse((records[b.id] || b.record).timestamp || "") || 0;
+          return first - second || a.id.localeCompare(b.id);
+        });
+        for (const item of batch) {
+          const latest = records[item.id] || item.record;
+          if (!latest) continue;
+          const decision = computeVerdict(latest, displayWeight(latest));
+          Object.assign(latest, decision, { supervisor_confirmed: true });
+          await patchPending(item.id, {
+            weight: latest.weight,
+            defect: latest.defect,
+            defects: latest.defects,
+            weight_status: latest.weight_status,
+            status: latest.status,
+            verdict: latest.verdict,
+            actuator: latest.actuator,
+            tx_command: latest.tx_command,
+            supervisor_confirmed: true,
+            supervisor_confirmed_at: latest.supervisor_confirmed_at || new Date().toISOString()
+          });
+          if (!await sendToDashboard(item.id, latest)) break;
+        }
+        gate.paused = gate.queue.length > 0;
+        saveState();
+        showMessage(gate.paused
+          ? "Batch release incomplete. The remaining queue is still held."
+          : "Batch release complete. Dashboard sync is live.", gate.paused);
+      } catch (error) {
+        showMessage(`Batch release stopped: ${error.message}. The remaining queue is still held.`, true);
+      } finally {
+        polling = false;
+        toggle.disabled = false;
+        render();
+      }
+    }
+
+    function showMessage(text, isError = false) {
+      const message = document.getElementById("message");
+      message.textContent = text;
+      message.classList.toggle("error", isError);
+    }
+
+    async function pollPending() {
+      try {
+        const response = await request(PENDING_URL);
+        records = response && typeof response === "object" ? response : {};
+        const connection = document.getElementById("connection");
+        connection.className = "connection online";
+        connection.querySelector("span").textContent = "DATABASE LIVE";
+        if (gate.paused) {
+          Object.entries(records).forEach(([id, record]) => {
+            if (!record.dashboard_released) addToQueue(id, record);
+          });
+        } else {
+          gate.queue = gate.queue.filter(item => !records[item.id]?.dashboard_released);
+          saveState();
+        }
+        updateAutoTimers();
+        render();
+      } catch (error) {
+        const connection = document.getElementById("connection");
+        connection.className = "connection error";
+        connection.querySelector("span").textContent = "DATABASE ERROR";
+        showMessage(`Unable to read pending inspections: ${error.message}`, true);
+      } finally {
+        setTimeout(pollPending, 1500);
+      }
+    }
+
+    document.getElementById("modeToggle").addEventListener("click", () => {
+      if (gate.paused) {
+        flushQueue();
+      } else {
+        gate.paused = true;
+        timers.forEach(timer => clearTimeout(timer));
+        timers.clear();
+        Object.entries(records).forEach(([id, record]) => {
+          if (!record.dashboard_released) addToQueue(id, record);
+        });
+        saveState();
+        render();
+        showMessage("Dashboard sync paused. New and reviewed cartons will be held.");
+      }
+    });
+
+    document.getElementById("autoDelay").value = String(gate.autoDelay);
+    document.getElementById("autoDelay").addEventListener("change", event => {
+      const value = Number(event.target.value);
+      gate.autoDelay = Number.isFinite(value) ? Math.max(0, Math.min(60, Math.round(value))) : 0;
+      event.target.value = String(gate.autoDelay);
+      saveState();
+      showMessage(gate.autoDelay ? `Live auto-forward set to ${gate.autoDelay} seconds.` : "Automatic forwarding is off.");
+      updateAutoTimers();
+      render();
+    });
+
+    function updateAutoTimers() {
+      if (gate.paused || gate.autoDelay === 0) {
+        timers.forEach(timer => clearTimeout(timer));
+        timers.clear();
+        return;
+      }
+      Object.entries(records).forEach(([id, record]) => {
+        if (!record.dashboard_released && !record.supervisor_confirmed && !timers.has(id)) {
+          scheduleAutoConfirm(id);
+        }
+      });
+    }
+    render();
+    pollPending();
+  </script>
+</body>
+</html>

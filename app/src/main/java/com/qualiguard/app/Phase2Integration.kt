@@ -20,6 +20,12 @@ object Phase2Integration {
     private var bridge: Stm32Bridge? = null
     private var lastVerdict = ""
     private var weight: Double? = null
+    private var inspectionWeight: Double? = null
+    private var reportSent = false
+    private var pendingInspectionId: String? = null
+    private var inspectionStatus = ""
+    private var inspectionDetails = ""
+    private var reporter: DashboardReporter? = null
     private var hardwareStartPending = false
     private var polling = false
     private var statusBadge: TextView? = null
@@ -149,6 +155,21 @@ object Phase2Integration {
 
     fun currentWeight(): Double? = weight?.takeIf { it > 0.0 }
 
+    fun overrideWeight(value: Double, status: String, details: String) {
+        weight = value.takeIf { it > 0.0 }
+        inspectionWeight = weight
+        inspectionStatus = status
+        inspectionDetails = details
+        val activity = attached ?: return
+        val recordId = pendingInspectionId ?: return
+        val endpoint = activity.getSharedPreferences("qg_prefs", Activity.MODE_PRIVATE)
+            .getString("dashboard_endpoint", null)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: DashboardReporter.DEFAULT_ENDPOINT
+        reporter?.updatePendingWeight(endpoint, recordId, status, details, weight)
+    }
+
     private fun updateStatus(status: String) {
         statusBadge?.apply {
             text = when (status) {
@@ -199,16 +220,48 @@ object Phase2Integration {
             if (activity == null || activity.isFinishing) { polling = false; return }
             val result = activity.findViewById<TextView>(activity.resources.getIdentifier("tvFinalVerdict", "id", activity.packageName))?.text?.toString()?.trim().orEmpty()
             val reportVisible = activity.findViewById<View>(activity.resources.getIdentifier("reportCard", "id", activity.packageName))?.visibility == View.VISIBLE
-            if (!reportVisible) lastVerdict = ""
-            if (reportVisible && result in setOf("PASS", "REJECT", "CARTON NOT DETECTED") && result != lastVerdict) {
+            if (!reportVisible) {
+                lastVerdict = ""
+                reportSent = false
+                pendingInspectionId = null
+            }
+            if (reportVisible && !reportSent && result in setOf("PASS", "REJECT", "CARTON NOT DETECTED")) {
                 lastVerdict = result
                 val measuredWeight = weight?.takeIf { it > 0.0 }
                 val weightInRange = measuredWeight == null ||
                     (measuredWeight >= 215.0 && measuredWeight <= 220.0)
                 val status = if (result == "PASS" && weightInRange) "PASS" else "REJECT"
-                bridge?.sendVerdict(status == "PASS")
                 val details = activity.findViewById<TextView>(activity.resources.getIdentifier("tvStructureResult", "id", activity.packageName))?.text?.toString().orEmpty()
-                DashboardReporter().report(status, details, weight)
+                inspectionStatus = status
+                inspectionDetails = details
+                inspectionWeight = weight
+                reportSent = true
+                val endpoint = activity.getSharedPreferences("qg_prefs", Activity.MODE_PRIVATE)
+                    .getString("dashboard_endpoint", null)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: DashboardReporter.DEFAULT_ENDPOINT
+                val activeReporter = DashboardReporter()
+                reporter = activeReporter
+                activeReporter.report(
+                    status,
+                    details,
+                    weight,
+                    endpoint,
+                    onSubmitted = { id ->
+                        handler.post {
+                            pendingInspectionId = id
+                            activeReporter.updatePendingWeight(
+                                endpoint, id, inspectionStatus, inspectionDetails, inspectionWeight
+                            )
+                        }
+                    },
+                    onDecision = { passed ->
+                        handler.post {
+                            if (attached === activity && !activity.isFinishing) bridge?.sendVerdict(passed)
+                        }
+                    }
+                )
                 weight = null
             }
             handler.postDelayed(this, 350)
@@ -218,6 +271,7 @@ object Phase2Integration {
     fun detach(activity: Activity) {
         if (attached === activity) {
             bridge?.close(); bridge = null; attached = null; lastVerdict = ""; polling = false
+            pendingInspectionId = null; reportSent = false; reporter = null
             statusBadge = null; rxLine = null
             handler.removeCallbacks(pollVerdict)
         }
