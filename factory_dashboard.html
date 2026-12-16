@@ -256,13 +256,17 @@
     .primary-recommendation p { margin: 12px 0 0; color: #284B63; font-size: .86rem; line-height: 1.65; }
     .diagnostic-summary > .ai-disclaimer { margin: 14px 0 0; color: #718497; font-size: .72rem; line-height: 1.5; }
     .defect-chip.no_carton { color: #BE123C; border-color: #FDA4AF; background: #FFF1F2; }
-    .settings-modal { width: min(440px, calc(100% - 32px)); border: 1px solid #D8E6F0; border-radius: 16px; padding: 0; color: #334155; background: #FFFFFF; box-shadow: 0 24px 70px rgba(15, 41, 64, .3); }
+    .settings-modal { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; border: 1px solid #D8E6F0; border-radius: 16px; padding: 0; color: #334155; background: #FFFFFF; box-shadow: 0 24px 70px rgba(15, 41, 64, .3); }
     .settings-modal::backdrop { background: rgba(15, 35, 54, .48); }
     .settings-content { padding: 22px; }
     .settings-content h2 { margin: 0; color: #163B56; }
     .settings-fields { display: grid; gap: 15px; margin: 20px 0; }
     .settings-fields label { display: grid; gap: 7px; color: #40586B; font-size: .78rem; font-weight: 600; }
     .settings-fields input[type="number"] { color: #12324A; background: #F7FAFC; font-family: "Inter", sans-serif; }
+    .calibration-settings { display: grid; gap: 12px; margin: 2px 0 0; border: 1px solid #D8E6F0; border-radius: 10px; padding: 13px; }
+    .calibration-settings legend { padding: 0 5px; color: #163B56; font-size: .77rem; font-weight: 700; }
+    .settings-fields select { width: 100%; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px 12px; color: #12324A; background: #F7FAFC; font: inherit; }
+    .calibration-note { margin: 0; color: #718497; font-size: .68rem; font-weight: 400; line-height: 1.5; }
     .settings-fields .checkbox-setting { display: flex; align-items: center; gap: 9px; }
     .settings-fields input[type="checkbox"] { width: 17px; height: 17px; accent-color: #155E95; }
     .settings-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -394,6 +398,19 @@
         <label for="analysis-window">Rolling Analysis Window Size (cartons)
           <input id="analysis-window" type="number" min="1" max="100" step="1" required>
         </label>
+        <fieldset class="calibration-settings">
+          <legend>Load-Cell Signal Calibration</legend>
+          <label for="calibration-mode">Calibration Mode
+            <select id="calibration-mode">
+              <option value="raw">Raw Sensor Feed</option>
+              <option value="reference">Reference Tare Compensation</option>
+            </select>
+          </label>
+          <label for="calibration-reference">Calibration Reference (g)
+            <input id="calibration-reference" type="number" min="0.1" max="100000" step="0.1" required>
+          </label>
+          <p class="calibration-note">Reference mode applies a linear correction from the 218.0 g baseline to valid readings. Missing readings, recorded defects, and verdicts remain unchanged.</p>
+        </fieldset>
         <label class="checkbox-setting" for="audible-beep">
           <input id="audible-beep" type="checkbox"> Audible Danger Beep
         </label>
@@ -410,7 +427,13 @@
     const DEFAULT_ENDPOINT = "https://qualiguard-23efd-default-rtdb.firebaseio.com/factory_logs.json";
     const POLL_INTERVAL_MS = 3000;
     const SETTINGS_STORAGE_KEY = "qg_dashboard_settings";
-    const DEFAULT_SETTINGS = { alertThreshold: 3, analysisWindow: 10, audibleBeep: false };
+    const DEFAULT_SETTINGS = {
+      alertThreshold: 3,
+      analysisWindow: 10,
+      audibleBeep: false,
+      calibrationMode: "raw",
+      calibrationReference: 218.0
+    };
     const DEFECTS = ["no_straw", "deformed", "hole", "underweight", "overweight", "no_carton"];
     const DEFECT_LABELS = {
       no_straw: "No straw",
@@ -447,7 +470,10 @@
         return {
           alertThreshold: Number.isInteger(saved.alertThreshold) ? Math.min(100, Math.max(1, saved.alertThreshold)) : DEFAULT_SETTINGS.alertThreshold,
           analysisWindow: Number.isInteger(saved.analysisWindow) ? Math.min(100, Math.max(1, saved.analysisWindow)) : DEFAULT_SETTINGS.analysisWindow,
-          audibleBeep: saved.audibleBeep === true
+          audibleBeep: saved.audibleBeep === true,
+          calibrationMode: saved.calibrationMode === "reference" ? "reference" : DEFAULT_SETTINGS.calibrationMode,
+          calibrationReference: Number.isFinite(saved.calibrationReference) && saved.calibrationReference >= 0.1 && saved.calibrationReference <= 100000
+            ? saved.calibrationReference : DEFAULT_SETTINGS.calibrationReference
         };
       } catch {
         return { ...DEFAULT_SETTINGS };
@@ -458,6 +484,8 @@
       document.getElementById("alert-threshold").value = String(settings.alertThreshold);
       document.getElementById("analysis-window").value = String(settings.analysisWindow);
       document.getElementById("audible-beep").checked = settings.audibleBeep;
+      document.getElementById("calibration-mode").value = settings.calibrationMode;
+      document.getElementById("calibration-reference").value = settings.calibrationReference.toFixed(1);
       document.getElementById("settings-modal").showModal();
     }
 
@@ -465,12 +493,18 @@
       event.preventDefault();
       const alertThreshold = Number(document.getElementById("alert-threshold").value);
       const analysisWindow = Number(document.getElementById("analysis-window").value);
+      const calibrationMode = document.getElementById("calibration-mode").value;
+      const calibrationReference = Number(document.getElementById("calibration-reference").value);
       if (!Number.isInteger(alertThreshold) || alertThreshold < 1 || alertThreshold > 100 ||
-          !Number.isInteger(analysisWindow) || analysisWindow < 1 || analysisWindow > 100) return;
+          !Number.isInteger(analysisWindow) || analysisWindow < 1 || analysisWindow > 100 ||
+          !["raw", "reference"].includes(calibrationMode) ||
+          !Number.isFinite(calibrationReference) || calibrationReference < 0.1 || calibrationReference > 100000) return;
       settings = {
         alertThreshold,
         analysisWindow,
-        audibleBeep: document.getElementById("audible-beep").checked
+        audibleBeep: document.getElementById("audible-beep").checked,
+        calibrationMode,
+        calibrationReference
       };
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
       if (settings.audibleBeep && window.AudioContext) {
@@ -557,18 +591,22 @@
       DEFECTS.forEach(defect => {
         if (rawDefect.includes(defect)) detected.add(defect);
       });
-      const rawWeight = record.weight;
+      const rawWeight = record.sourceWeight ?? record.weight;
       const parsedWeight = rawWeight === null || rawWeight === undefined || rawWeight === "" ? null : Number(rawWeight);
       const measuredWeight = parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
       if (measuredWeight !== null && measuredWeight < 215.0) detected.add("underweight");
       if (measuredWeight !== null && measuredWeight > 220.0) detected.add("overweight");
+      const displayedWeight = measuredWeight !== null && settings.calibrationMode === "reference"
+        ? measuredWeight * settings.calibrationReference / DEFAULT_SETTINGS.calibrationReference
+        : measuredWeight;
       return {
         cartonId: String(record.carton_id || record.cartonId || record.firebase_key || "—"),
         timestamp: record.timestamp || "",
         timestampMs: timestampValue(record.timestamp),
         status: status === "PASS" ? "PASS" : "REJECT",
         defects: [...detected],
-        weight: measuredWeight,
+        weight: displayedWeight,
+        sourceWeight: measuredWeight,
         command: String(record.tx_command || (status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
       };
     }

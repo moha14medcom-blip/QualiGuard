@@ -64,9 +64,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var img1: ImageView
     private lateinit var img2: ImageView
     private lateinit var tvDebug: TextView
-    private var weightOverrideInput: EditText? = null
-    private var originalVerdict = "REJECT"
-
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
 
@@ -199,8 +196,8 @@ class MainActivity : AppCompatActivity() {
     private fun migrateDashboardEndpoint() {
         val savedEndpoint = prefs.getString("dashboard_endpoint", null)?.trim() ?: return
         val migratedEndpoint = savedEndpoint.replace(
-            Regex("/factory_logs\\.json(?=\\?|$)", RegexOption.IGNORE_CASE),
-            "/pending_inspections.json"
+            Regex("/pending_inspections\\.json(?=\\?|$)", RegexOption.IGNORE_CASE),
+            "/factory_logs.json"
         )
         if (migratedEndpoint != savedEndpoint) {
             prefs.edit().putString("dashboard_endpoint", migratedEndpoint).apply()
@@ -576,6 +573,7 @@ if (weight != null && weight > 0.0) {
 if (weight < 215.0) weightDefects.add("underweight")
 if (weight > 220.0) weightDefects.add("overweight")
 }
+val weightInRange = weight != null && weight in 215.0..220.0
 // Union unique Gemini, Roboflow, and weight defects, with Gemini authoritative for straw presence.
 val detected = LinkedHashSet<String>()
 if (inspection.deformed || roboDeformedHigh) detected.add("deformed")
@@ -614,7 +612,7 @@ val fallbackUncertain = usingRoboflowFallback && detected.isEmpty() &&
 (frames.isEmpty() || roboGoodAngles != frames.size)
 val reason = inspection.reason.trim()
 val noteLine = if (usingRoboflowFallback) "Roboflow: $reason" else "Gemini: $reason"
-if (detected.isEmpty() && !fallbackUncertain) {
+if (detected.isEmpty() && !fallbackUncertain && weightInRange) {
 val details = buildString {
 append(sourceLabel).append('\n')
 if (reason.isNotBlank()) append(noteLine).append('\n')
@@ -631,7 +629,10 @@ vibrate(180)
 val details = buildString {
 append(sourceLabel).append('\n')
 if (reason.isNotBlank()) append(noteLine).append('\n')
-append("Classification: ").append(detected.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: "uncertain")
+append("Classification: ").append(
+    detected.takeIf { it.isNotEmpty() }?.joinToString(" + ")
+        ?: if (weight == null) "load-cell reading unavailable" else "uncertain"
+)
 }
 finishOnUi("REJECT", details, R.drawable.bg_badge_reject, annotatedList, debugLine)
 runOnUiThread {
@@ -650,7 +651,6 @@ isRunning = false
 btnStart.isEnabled = true
 tvCountdown.visibility = View.GONE
 reportCard.visibility = View.VISIBLE
-originalVerdict = banner
 if (annotated.isNotEmpty()) img0.setImageBitmap(annotated[0])
 if (annotated.size > 1) img1.setImageBitmap(annotated[1])
 if (annotated.size > 2) img2.setImageBitmap(annotated[2])
@@ -658,58 +658,7 @@ tvFinalVerdict.text = banner
 tvFinalVerdict.setBackgroundResource(backgroundRes)
 tvStructureResult.text = details
 tvDebug.text = debug
-ensureWeightOverrideControls()
 }
-}
-
-private fun ensureWeightOverrideControls() {
-    val existing = reportCard.findViewWithTag<LinearLayout>("qg_weight_override")
-    val row = existing ?: LinearLayout(this).apply {
-        tag = "qg_weight_override"
-        orientation = LinearLayout.HORIZONTAL
-        val input = EditText(this@MainActivity).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
-                android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-            hint = "Override weight (g)"
-            setSingleLine(true)
-            contentDescription = "Optional carton weight override in grams"
-        }
-        weightOverrideInput = input
-        addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(Button(this@MainActivity).apply {
-            text = "Apply weight"
-            isAllCaps = false
-            setOnClickListener {
-                val value = weightOverrideInput?.text?.toString()?.trim()?.toDoubleOrNull()
-                if (value == null || !value.isFinite() || value < 0.0) {
-                    Toast.makeText(this@MainActivity, "Enter a valid weight in grams", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val details = tvStructureResult.text.toString()
-                val classification = Regex("Classification:\\s*([^\\n]+)", RegexOption.IGNORE_CASE)
-                    .find(details)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
-                    .orEmpty()
-                val labels = classification.split(Regex("[^a-z_]+")).filter { it.isNotBlank() }
-                val onlyWeightDefects = labels.isNotEmpty() &&
-                    labels.all { it == "underweight" || it == "overweight" }
-                val originalCanPass = originalVerdict == "PASS" || onlyWeightDefects
-                val opticalDefect = listOf("deformed", "no_straw", "hole", "no_carton")
-                    .any { it in labels }
-                val weightOutsideRange = value > 0.0 && (value < 215.0 || value > 220.0)
-                val verdict = if (originalCanPass && !opticalDefect && !weightOutsideRange) "PASS" else "REJECT"
-                tvFinalVerdict.text = verdict
-                tvFinalVerdict.setBackgroundResource(
-                    if (verdict == "PASS") R.drawable.bg_badge_pass else R.drawable.bg_badge_reject
-                )
-                Phase2Integration.overrideWeight(value, verdict, details)
-                Toast.makeText(this@MainActivity, "Weight override applied: $value g", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        reportCard.addView(this, 1)
-    }
-    weightOverrideInput = row.getChildAt(0) as? EditText
-    weightOverrideInput?.setText(Phase2Integration.currentWeight()?.toString().orEmpty())
 }
 // ------------------------------------------------------------------ images
 private fun resizeForUpload(src: Bitmap, maxDim: Int = UPLOAD_MAX_DIM): Bitmap {
