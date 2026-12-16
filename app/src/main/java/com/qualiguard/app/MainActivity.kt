@@ -570,7 +570,7 @@ val sourceLabel = if (usingRoboflowFallback) "ROBOFLOW FALLBACK" else "GEMINI AI
 val weight = Phase2Integration.currentWeight()
 val weightDefects = mutableListOf<String>()
 if (weight != null && weight > 0.0) {
-if (weight < 215.0) weightDefects.add("underweight")
+if (weight > 5.0 && weight < 215.0) weightDefects.add("underweight")
 if (weight > 220.0) weightDefects.add("overweight")
 }
 val weightInRange = weight != null && weight in 215.0..220.0

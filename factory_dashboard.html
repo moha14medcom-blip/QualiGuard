@@ -409,7 +409,7 @@
           <label for="calibration-reference">Calibration Reference (g)
             <input id="calibration-reference" type="number" min="0.1" max="100000" step="0.1" required>
           </label>
-          <p class="calibration-note">Reference mode applies a linear correction from the 218.0 g baseline to valid readings. Missing readings, recorded defects, and verdicts remain unchanged.</p>
+          <p class="calibration-note">Reference mode applies a linear correction from the 218.0 g baseline to valid readings. Recorded defects and rejected verdicts are retained; calibrated out-of-range readings remain rejected.</p>
         </fieldset>
         <label class="checkbox-setting" for="audible-beep">
           <input id="audible-beep" type="checkbox"> Audible Danger Beep
@@ -434,14 +434,15 @@
       calibrationMode: "raw",
       calibrationReference: 218.0
     };
-    const DEFECTS = ["no_straw", "deformed", "hole", "underweight", "overweight", "no_carton"];
+    const DEFECTS = ["no_straw", "deformed", "hole", "underweight", "overweight", "no_carton", "unweighed_or_too_light"];
     const DEFECT_LABELS = {
       no_straw: "No straw",
       deformed: "Deformed carton",
       hole: "Hole or puncture",
       underweight: "Underweight",
       overweight: "Overweight",
-      no_carton: "No Carton Detected in Frame"
+      no_carton: "No Carton Detected in Frame",
+      unweighed_or_too_light: "Unweighed / too light"
     };
     const recommendationsByDefect = {
       no_straw: "Refill the straw magazine, clear any jam in the straw feed track, and check the applicator sensor alignment.",
@@ -449,7 +450,8 @@
       hole: "Clean and inspect the sealing jaws, then check their temperature, pressure, and alignment.",
       underweight: "Check the fill level and verify the scale is calibrated.",
       overweight: "Reduce the fill setting as needed and verify the dosing valve closes cleanly.",
-      no_carton: "Check the camera view, clear the carton feed path, and verify the sensor connection."
+      no_carton: "Check the camera view, clear the carton feed path, and verify the sensor connection.",
+      unweighed_or_too_light: "Check the load-cell trigger, UART connection, and upstream conveyor."
     };
     const connection = document.getElementById("connection");
     const connectionLabel = document.getElementById("connection-label");
@@ -458,6 +460,7 @@
     let settings = loadSettings();
     let shiftStartedAt = Number(localStorage.getItem("qg_shift_started_at") || 0);
     let currentLogs = [];
+    let currentRecords = [];
     let defectChart;
     let yieldChart;
     let chartAvailable = false;
@@ -472,8 +475,9 @@
           analysisWindow: Number.isInteger(saved.analysisWindow) ? Math.min(100, Math.max(1, saved.analysisWindow)) : DEFAULT_SETTINGS.analysisWindow,
           audibleBeep: saved.audibleBeep === true,
           calibrationMode: saved.calibrationMode === "reference" ? "reference" : DEFAULT_SETTINGS.calibrationMode,
-          calibrationReference: Number.isFinite(saved.calibrationReference) && saved.calibrationReference >= 0.1 && saved.calibrationReference <= 100000
-            ? saved.calibrationReference : DEFAULT_SETTINGS.calibrationReference
+          calibrationReference: Number.isFinite(Number.parseFloat(saved.calibrationReference)) &&
+            Number.parseFloat(saved.calibrationReference) >= 0.1 && Number.parseFloat(saved.calibrationReference) <= 100000
+            ? Number.parseFloat(saved.calibrationReference) : DEFAULT_SETTINGS.calibrationReference
         };
       } catch {
         return { ...DEFAULT_SETTINGS };
@@ -494,7 +498,7 @@
       const alertThreshold = Number(document.getElementById("alert-threshold").value);
       const analysisWindow = Number(document.getElementById("analysis-window").value);
       const calibrationMode = document.getElementById("calibration-mode").value;
-      const calibrationReference = Number(document.getElementById("calibration-reference").value);
+      const calibrationReference = Number.parseFloat(document.getElementById("calibration-reference").value);
       if (!Number.isInteger(alertThreshold) || alertThreshold < 1 || alertThreshold > 100 ||
           !Number.isInteger(analysisWindow) || analysisWindow < 1 || analysisWindow > 100 ||
           !["raw", "reference"].includes(calibrationMode) ||
@@ -512,7 +516,7 @@
         audioContext.resume();
       }
       document.getElementById("settings-modal").close();
-      if (currentLogs.length) render(recordList(currentLogs));
+      render(currentRecords);
     }
 
     function playDangerBeep() {
@@ -574,7 +578,7 @@
       return Number.isFinite(parsed) ? parsed : 0;
     }
 
-    function normalizeRecord(record) {
+    function applyCalibration(record) {
       const status = String(record.status || "").toUpperCase();
       const rawDefect = String(record.defect || record.reason || record.details || "").toLowerCase();
       const detected = new Set(
@@ -584,35 +588,47 @@
             "deformed_carton": "deformed",
             "hole_or_puncture": "hole",
             "missing_straw": "no_straw",
-            "nostraw": "no_straw"
+            "nostraw": "no_straw",
+            "unweighed": "unweighed_or_too_light"
           }[defect] || defect))
           .filter(defect => DEFECTS.includes(defect))
       );
       DEFECTS.forEach(defect => {
         if (rawDefect.includes(defect)) detected.add(defect);
       });
+      if (rawDefect.includes("unweighed_or_too_light") || rawDefect.includes("unweighed")) {
+        detected.add("unweighed_or_too_light");
+      }
       const rawWeight = record.sourceWeight ?? record.weight;
       const parsedWeight = rawWeight === null || rawWeight === undefined || rawWeight === "" ? null : Number(rawWeight);
       const measuredWeight = parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
       if (measuredWeight !== null && measuredWeight < 215.0) detected.add("underweight");
       if (measuredWeight !== null && measuredWeight > 220.0) detected.add("overweight");
       const displayedWeight = measuredWeight !== null && settings.calibrationMode === "reference"
-        ? measuredWeight * settings.calibrationReference / DEFAULT_SETTINGS.calibrationReference
+        ? measuredWeight * Number.parseFloat(settings.calibrationReference) / DEFAULT_SETTINGS.calibrationReference
         : measuredWeight;
+      const calibratedWeightOutOfRange = displayedWeight !== null &&
+        (displayedWeight < 215.0 || displayedWeight > 220.0);
+      if (calibratedWeightOutOfRange) {
+        detected.add(displayedWeight < 215.0 ? "underweight" : "overweight");
+      }
+      const displayedStatus = calibratedWeightOutOfRange ? "REJECT" : status === "PASS" ? "PASS" : "REJECT";
       return {
         cartonId: String(record.carton_id || record.cartonId || record.firebase_key || "—"),
         timestamp: record.timestamp || "",
         timestampMs: timestampValue(record.timestamp),
-        status: status === "PASS" ? "PASS" : "REJECT",
+        status: displayedStatus,
         defects: [...detected],
         weight: displayedWeight,
         sourceWeight: measuredWeight,
-        command: String(record.tx_command || (status === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
+        command: calibratedWeightOutOfRange
+          ? "SERVO_REJECT"
+          : String(record.tx_command || (displayedStatus === "PASS" ? "SERVO_PASS" : "SERVO_REJECT"))
       };
     }
 
     function shiftRecords(records) {
-      return records.map(normalizeRecord)
+      return records.map(applyCalibration)
         .filter(record => !record.timestampMs || record.timestampMs >= shiftStartedAt)
         .sort((a, b) => a.timestampMs - b.timestampMs);
     }
@@ -649,7 +665,7 @@
         type: "bar",
         data: {
           labels: DEFECTS.map(defect => DEFECT_LABELS[defect]),
-          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#BE123C", "#7C3AED"], borderRadius: 7, maxBarThickness: 42 }]
+          datasets: [{ data: DEFECTS.map(() => 0), backgroundColor: ["#2B8CBE", "#155E95", "#E11D48", "#F59E0B", "#BE123C", "#7C3AED", "#64748B"], borderRadius: 7, maxBarThickness: 42 }]
         },
         options: {
           maintainAspectRatio: false,
@@ -794,7 +810,8 @@
     }
 
     function render(data) {
-      const logs = shiftRecords(recordList(data));
+      currentRecords = recordList(data);
+      const logs = shiftRecords(currentRecords);
       currentLogs = logs;
       const accepted = logs.filter(log => log.status === "PASS").length;
       const rejected = logs.length - accepted;
